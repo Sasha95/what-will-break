@@ -1,0 +1,18 @@
+{
+  "name": "whatbreaks",
+  "version": "0.1.0",
+  "description": "Find the code that breaks when you upgrade your npm dependencies, before you upgrade them.",
+  "type": "module",
+  "bin": {
+    "whatbreaks": "whatbreaks.mjs"
+  },
+  "files": [
+    "whatbreaks.mjs"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node whatbreaks.mjs --test"
+  }
+}
