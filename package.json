@@ -7,12 +7,13 @@
     "whatbreaks": "whatbreaks.mjs"
   },
   "files": [
-    "whatbreaks.mjs"
+    "whatbreaks.mjs",
+    "src"
   ],
   "engines": {
     "node": ">=20"
   },
   "scripts": {
-    "test": "node whatbreaks.mjs --test"
+    "test": "node --test"
   }
 }

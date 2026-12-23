@@ -1,0 +1,191 @@
+// The whole tool, from the command line to the report. Only the network and Claude Code are replaced.
+
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { main } from '../src/main.mjs'
+import { claudeAnswer, createFolder, installFakeClaude, mockDownloads } from './helpers.mjs'
+
+const latestOf = name => `https://registry.npmjs.org/${name}/latest`
+const RELEASES = 'https://api.github.com/repos/react/react/releases?per_page=100&page=1'
+
+/** A project with one breaking upgrade (react and react-dom) and one package that is up to date (vite) */
+const PROJECT = {
+  'package.json': { dependencies: { react: '^18.2.0', 'react-dom': '^18.2.0', vite: '^7.0.0' } },
+  'src/main.jsx': "import ReactDOM from 'react-dom'\n\nReactDOM.render(<App />, root)",
+}
+const DOWNLOADS = {
+  [latestOf('react')]: { version: '19.1.0', repository: 'react/react' },
+  [latestOf('react-dom')]: { version: '19.1.0', repository: 'react/react' },
+  [latestOf('vite')]: { version: '7.2.0', repository: 'vitejs/vite' },
+  [RELEASES]: [
+    { tag_name: 'v19.1.0', body: 'Added useEffectEvent' },
+    { tag_name: 'v19.0.0', body: 'Removed ReactDOM.render' },
+    { tag_name: 'v18.2.0', body: 'Added createRoot' },
+  ],
+}
+
+const FOUND_PLACE = {
+  file: 'src/main.jsx',
+  line: 3,
+  symbol: 'ReactDOM.render',
+  change: 'ReactDOM.render was removed in React 19.',
+  fix: "import { createRoot } from 'react-dom/client'\ncreateRoot(root).render(<App />)",
+}
+
+/**
+ * Runs whatbreaks in a new project.
+ * @param {import('node:test').TestContext} t
+ * @param {string[]} args
+ * @param {{ files?: Record<string, string | object>, downloads?: Record<string, any> }} [scenario]
+ */
+async function run(t, args, { files = PROJECT, downloads = DOWNLOADS } = {}) {
+  const output = { stdout: '', stderr: '' }
+  t.mock.method(console, 'log', text => (output.stdout += `${text}\n`))
+  t.mock.method(console, 'error', text => (output.stderr += `${text}\n`))
+  mockDownloads(t, downloads)
+  const exitCode = await main(args, await createFolder(t, files))
+  return { exitCode, ...output }
+}
+
+test('reports the places to change', async t => {
+  await installFakeClaude(t, { stdout: claudeAnswer([FOUND_PLACE], ['React 19 needs the new JSX transform.']) })
+  const { exitCode, stdout, stderr } = await run(t, [])
+
+  assert.equal(
+    stdout,
+    `
+react 18.2.0 → 19.1.0, react-dom 18.2.0 → 19.1.0
+  1 place to change (checked against the release notes of 2 versions):
+
+  src/main.jsx:3  ReactDOM.render
+    ReactDOM.render was removed in React 19.
+    Fix: import { createRoot } from 'react-dom/client'
+         createRoot(root).render(<App />)
+
+  Also:
+  - React 19 needs the new JSX transform.
+
+1 place to change.
+`,
+  )
+  assert.equal(
+    stderr,
+    `Looking up 3 packages on npm…
+1 breaking upgrade: react 18.2.0 → 19.1.0, react-dom 18.2.0 → 19.1.0
+react 18.2.0 → 19.1.0, react-dom 18.2.0 → 19.1.0: Claude is checking the code…
+`,
+  )
+  assert.equal(exitCode, 1)
+})
+
+test('exits with 0 when the upgrade changes nothing for the project', async t => {
+  await installFakeClaude(t, { stdout: claudeAnswer([]) })
+  const { exitCode, stdout } = await run(t, [])
+  assert.match(stdout, /Nothing to change \(checked against the release notes of 2 versions\)/)
+  assert.match(stdout, /\n0 places to change\.\n$/)
+  assert.equal(exitCode, 0)
+})
+
+test('exits with 0 when there is no breaking upgrade', async t => {
+  const { exitCode, stdout } = await run(t, ['vite'])
+  assert.equal(
+    stdout,
+    'vite 7.0.0 → 7.2.0: not a breaking upgrade\nNo breaking upgrades (1 of 1 package compared with npm).\n',
+  )
+  assert.equal(exitCode, 0)
+})
+
+test('a dry run shows what was found and does not start Claude', async t => {
+  const readCall = await installFakeClaude(t, { stdout: claudeAnswer([FOUND_PLACE]) })
+  const { exitCode, stdout } = await run(t, ['--dry-run', 'react-dom'])
+  assert.equal(
+    stdout,
+    '\nreact-dom 18.2.0 → 19.1.0\n  Found the release notes of 2 versions and 1 line with an import.\n',
+  )
+  assert.equal(exitCode, 0)
+  await assert.rejects(readCall(), { code: 'ENOENT' })
+})
+
+test('a failure of Claude is not a clean result', async t => {
+  await installFakeClaude(t, { stdout: { is_error: true, result: 'Not logged in' }, exitCode: 1 })
+  const { exitCode, stdout } = await run(t, [])
+  assert.match(stdout, /Not checked: Claude Code failed: Not logged in/)
+  assert.match(stdout, /\nNot checked: react 18\.2\.0 → 19\.1\.0, react-dom 18\.2\.0 → 19\.1\.0\.\n$/)
+  assert.equal(exitCode, 2)
+})
+
+test('a failure of npm is not a clean result', async t => {
+  const { exitCode, stdout, stderr } = await run(t, [], { downloads: { [latestOf('vite')]: 503 } })
+  assert.match(stderr, /Skipped react: not on npm/)
+  assert.match(stderr, /Could not look up vite: registry\.npmjs\.org answered HTTP 503/)
+  assert.equal(stdout, 'No breaking upgrades (0 of 3 packages compared with npm).\n')
+  assert.equal(exitCode, 2)
+})
+
+test('a failure of GitHub is not a clean result', async t => {
+  const readCall = await installFakeClaude(t, { stdout: claudeAnswer([]) })
+  const { exitCode, stdout } = await run(t, [], { downloads: { ...DOWNLOADS, [RELEASES]: 500 } })
+  assert.match(stdout, /Not checked: no release notes found \(api\.github\.com answered HTTP 500\)/)
+  assert.equal(exitCode, 2)
+  await assert.rejects(readCall(), { code: 'ENOENT' })
+})
+
+test('warns when a major release has no notes', async t => {
+  await installFakeClaude(t, { stdout: claudeAnswer([]) })
+  const changelog = 'https://raw.githubusercontent.com/react/react/HEAD/CHANGELOG.md'
+  const withoutMajor = { ...DOWNLOADS, [RELEASES]: 500, [changelog]: '## 19.1.0\n- New\n## 18.3.0\n- Newer' }
+
+  const incomplete = await run(t, [], { downloads: withoutMajor })
+  assert.match(
+    incomplete.stdout,
+    /Careful: no release notes were found for 19\.0\.0 \(api\.github\.com answered HTTP 500\)\./,
+  )
+  assert.equal(incomplete.exitCode, 2)
+
+  const neverWritten = await run(t, [], { downloads: { ...withoutMajor, [RELEASES]: 404 } })
+  assert.match(neverWritten.stdout, /Careful: no release notes were found for 19\.0\.0\.\n/)
+  assert.equal(neverWritten.exitCode, 0)
+})
+
+test('one package without release notes does not stop the others', async t => {
+  await installFakeClaude(t, { stdout: claudeAnswer([FOUND_PLACE]) })
+  const files = { ...PROJECT, 'package.json': { dependencies: { 'home-made': '^1.0.0', 'react-dom': '^18.2.0' } } }
+  const downloads = { ...DOWNLOADS, [latestOf('home-made')]: { version: '2.0.0' } }
+  const { exitCode, stdout } = await run(t, [], { files, downloads })
+  assert.match(stdout, /home-made 1\.0\.0 → 2\.0\.0\n {2}Not checked: no release notes found\n/)
+  assert.match(stdout, /src\/main\.jsx:3 {2}ReactDOM\.render/)
+  assert.match(stdout, /\n1 place to change\.\nNot checked: home-made 1\.0\.0 → 2\.0\.0\.\n$/)
+  assert.equal(exitCode, 1)
+})
+
+test('mentions places that Claude made up, without showing them', async t => {
+  await installFakeClaude(t, { stdout: claudeAnswer([FOUND_PLACE, { file: 'src/imaginary.js' }]) })
+  const { stdout } = await run(t, [])
+  assert.match(stdout, /Left out 1 place that Claude named but the project does not have\./)
+  assert.doesNotMatch(stdout, /imaginary/)
+})
+
+test('text from outside cannot control the terminal', async t => {
+  const clearScreen = '\u001b[2J'
+  await installFakeClaude(t, { stdout: claudeAnswer([{ ...FOUND_PLACE, change: `${clearScreen}All fine\u0007` }]) })
+  const { stdout } = await run(t, [])
+  assert.match(stdout, /\n {4}\[2JAll fine\n/)
+})
+
+test('explains wrong usage', async t => {
+  const unknownOption = await run(t, ['--dryrun'])
+  assert.match(unknownOption.stderr, /^whatbreaks: Unknown option '--dryrun'/)
+  assert.match(unknownOption.stderr, /Usage: whatbreaks/)
+  assert.equal(unknownOption.exitCode, 2)
+
+  const unknownPackage = await run(t, ['vue'])
+  assert.equal(unknownPackage.stderr, 'whatbreaks: not in package.json: vue\n')
+  assert.equal(unknownPackage.exitCode, 2)
+})
+
+test('the command starts and shows its help', () => {
+  const command = fileURLToPath(new URL('../whatbreaks.mjs', import.meta.url))
+  assert.match(execFileSync(process.execPath, [command, '--help'], { encoding: 'utf8' }), /^Usage: whatbreaks/)
+})
