@@ -61,9 +61,9 @@ const ANSWER_SCHEMA = {
 const CLAUDE_ARGUMENTS = [
   ['--print'], // answer once and exit
   ['--tools', 'Read,Grep,Glob'], // look at files, but never change them or run anything
-  ['--permission-mode', 'dontAsk'], // refuse what would need a permission, like files outside the project
+  ['--permission-mode', 'dontAsk'], // refuse what the user has not allowed, like files outside the project
   ['--safe-mode'], // no hooks, plugins, skills or CLAUDE.md
-  ['--setting-sources', 'user'], // no settings from the project either: they can name a command to run
+  ['--setting-sources', 'user'], // the user's settings can hold the login; a project's settings could run a command
   ['--strict-mcp-config'], // no MCP servers
   ['--no-session-persistence'], // keep these runs out of the user's list of sessions
   ['--append-system-prompt', SYSTEM_PROMPT],

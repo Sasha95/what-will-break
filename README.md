@@ -76,7 +76,7 @@ The exit code tells scripts what came out:
 ## Safety
 
 - whatbreaks changes nothing in your project.
-- Release notes are written by third parties. Claude gets them marked as data, and it can't do anything but read: its only tools are Read, Grep and Glob, and whatever would need your permission, like files outside the project, is refused.
+- Release notes are written by third parties. Claude gets them marked as data, and it can't do anything but read: its only tools are Read, Grep and Glob. Files outside the project are refused, unless your own Claude Code settings allow them.
 - Hooks, plugins, MCP servers, `CLAUDE.md` and the project's own Claude settings are ignored, so a project you don't know can't use them to run a command or to send your data to another server.
 - `GITHUB_TOKEN` goes to GitHub only, not to Claude Code.
 - Control characters are removed from the report, so text from outside can't change what your terminal shows.
