@@ -4,9 +4,10 @@ import { compareVersions, formatVersion, isBreakingUpgrade } from './versions.mj
 
 /** @typedef {import('./dependencies.mjs').Dependency} Dependency */
 /** @typedef {import('./dependencies.mjs').Lookup} Lookup */
-/** @typedef {import('./dependencies.mjs').Upgrade} Upgrade */
-/** @typedef {import('./main.mjs').Result} Result */
-/** @typedef {import('./main.mjs').TogetherResult} TogetherResult */
+/** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
+/** @typedef {import('./requirements.mjs').HeldBack} HeldBack */
+/** @typedef {import('./check.mjs').Result} Result */
+/** @typedef {import('./check.mjs').TogetherResult} TogetherResult */
 
 /** @param {string} text */
 export function print(text) {
@@ -22,42 +23,55 @@ export function printProgress(text) {
  * Tells which upgrades will be checked, and which dependencies will not and why.
  * @param {Upgrade[]} upgrades
  * @param {Lookup[]} lookups
- * @param {string[]} askedFor  the packages that the user named; an empty list means all dependencies
+ * @param {import('./options.mjs').Options} options
  */
-export function printUpgrades(upgrades, lookups, askedFor) {
+export function printUpgrades(upgrades, lookups, { requests, since }) {
   for (const { name, skipped, failed } of lookups) {
     if (skipped) printProgress(`Skipped ${name}: ${skipped}`)
     if (failed) printProgress(`Could not look up ${name}: ${failed}`)
   }
 
   const compared = lookups.flatMap(lookup => lookup.found ?? [])
-  if (askedFor.length > 0) {
-    const notBreaking = compared.filter(({ current, latest }) => !isBreakingUpgrade(current, latest))
+  if (requests.size > 0) {
+    const notBreaking = compared.filter(({ current, target }) => !isBreakingUpgrade(current, target))
     for (const dependency of notBreaking) print(`${describeDependency(dependency)}: not a breaking upgrade`)
   }
 
   if (upgrades.length > 0) {
     printProgress(`${count(upgrades.length, 'breaking upgrade')}: ${upgrades.map(describeUpgrade).join('; ')}`)
+  } else if (since) {
+    print(`No breaking upgrades since ${since} (${count(compared.length, 'package')} changed).`)
   } else {
     print(`No breaking upgrades (${compared.length} of ${count(lookups.length, 'package')} compared with npm).`)
   }
 }
 
-/** @param {Upgrade} upgrade */
-export function printClaudeStarts(upgrade) {
-  printProgress(`${describeUpgrade(upgrade)}: Claude is checking the code…`)
+/**
+ * Names the packages that do not get their latest version, and why.
+ * @param {HeldBack[]} heldBack
+ */
+export function printHeldBack(heldBack) {
+  if (heldBack.length === 0) return
+  print('\nNot the latest version, because it does not fit the others:')
+  for (const { dependency, latest, reasons } of heldBack) {
+    const why = reasons.map(({ by, dependency: needed, range }) =>
+      by.name === dependency.name ? `it needs ${needed.name} ${range}` : `${describeTarget(by)} needs ${range}`,
+    )
+    print(`- ${describeTarget(dependency)} instead of ${formatVersion(latest)}: ${joinWords(why)}`)
+  }
 }
 
 /**
  * Prints what was found for one upgrade.
  * @param {Result} result
  */
-export function printResult({ upgrade, notes, importLines, comparedFiles, answer, notChecked }) {
+export function printResult({ upgrade, notes, importLines, briefing, answer, notChecked }) {
   print(`\n${describeUpgrade(upgrade)}`)
   if (notChecked || !notes) {
     print(`  Not checked: ${notChecked}`)
     return
   }
+  const comparedFiles = Boolean(briefing?.unpacked)
 
   const guides = notes.guides.filter(guide => guide.text !== null)
   const sources = [
@@ -100,10 +114,12 @@ function printAnswer({ places, remarks, leftOut }) {
 
   if (remarks.length > 0) {
     print('\n  Also:')
-    for (const remark of remarks) print(`  - ${indentLines(withoutBullet(remark), 4)}`)
+    for (const { text } of remarks) print(`  - ${indentLines(withoutBullet(text), 4)}`)
   }
 
-  if (leftOut > 0) print(`\n  Left out ${count(leftOut, 'place')} that Claude named but the project does not have.`)
+  if (leftOut.length > 0) {
+    print(`\n  Left out ${count(leftOut.length, 'place')} that Claude named but the project does not have.`)
+  }
 }
 
 /**
@@ -116,12 +132,12 @@ export function printTogether({ conflicts, node, answer, notChecked }) {
 
   print('\nAll upgrades together')
   if (node) {
-    const neededBy = joinWords(node.neededBy.map(({ name, latest }) => `${name} ${formatVersion(latest)}`))
+    const neededBy = joinWords(node.neededBy.map(describeTarget))
     print(`  The new versions need Node ${formatVersion(node.version)} or newer (${neededBy}).`)
   }
   for (const { dependency, needs, newestFitting } of conflicts) {
-    print(`\n  ${dependency.name} ${formatVersion(dependency.latest)} does not fit the others:`)
-    for (const { by, range } of needs) print(`  - ${by.name} ${formatVersion(by.latest)} needs ${range}`)
+    print(`\n  ${describeTarget(dependency)} does not fit the others:`)
+    for (const { by, range } of needs) print(`  - ${describeTarget(by)} needs ${range}`)
     if (newestFitting) print(`    The newest version that fits is ${formatVersion(newestFitting)}.`)
   }
   if (answer && answer.places.length > 0) print(`\n  ${count(answer.places.length, 'more place')} to change:`)
@@ -133,16 +149,24 @@ export function printTogether({ conflicts, node, answer, notChecked }) {
  * Prints the last lines of the report: how much there is to do, and what is still unknown.
  * @param {Result[]} results
  * @param {TogetherResult} together
+ * @param {HeldBack[]} heldBack
  */
-export function printSummary(results, together) {
+export function printSummary(results, together, heldBack) {
   const places = [...results, together].flatMap(({ answer }) => answer?.places ?? [])
   const differentPlaces = new Set(places.map(({ file, line }) => `${file}:${line}`)) // Two upgrades can affect one line
-  const conflicts = together.conflicts.map(({ dependency }) => dependency.name)
   print(`\n${count(differentPlaces.size, 'place')} to change.`)
-  if (conflicts.length > 0) print(`Cannot be upgraded to the latest version yet: ${conflicts.join(', ')}.`)
+
+  const namesIn = items => items.map(({ dependency }) => dependency.name).join(', ')
+  if (heldBack.length > 0) print(`Cannot be upgraded to the latest version yet: ${namesIn(heldBack)}.`)
+  if (together.conflicts.length > 0) print(`Does not fit the others: ${namesIn(together.conflicts)}.`)
 
   const notChecked = results.filter(result => result.notChecked).map(result => describeUpgrade(result.upgrade))
   if (notChecked.length > 0) print(`Not checked: ${notChecked.join('; ')}.`)
+}
+
+/** @param {number} dollars */
+export function printCost(dollars) {
+  if (dollars > 0) printProgress(`Claude: $${dollars.toFixed(2)} at API prices. A subscription covers it.`)
 }
 
 /** "react 18.2.0 → 19.3.1, react-dom 18.2.0 → 19.3.1" */
@@ -150,9 +174,14 @@ function describeUpgrade(upgrade) {
   return upgrade.packages.map(describeDependency).join(', ')
 }
 
-function describeDependency({ name, current, latest }) {
-  if (compareVersions(current, latest) === 0) return `${name} ${formatVersion(current)}`
-  return `${name} ${formatVersion(current)} → ${formatVersion(latest)}`
+function describeDependency({ name, current, target }) {
+  if (compareVersions(current, target) === 0) return `${name} ${formatVersion(current)}`
+  return `${name} ${formatVersion(current)} → ${formatVersion(target)}`
+}
+
+/** "react 19.3.1" */
+function describeTarget({ name, target }) {
+  return `${name} ${formatVersion(target)}`
 }
 
 /**

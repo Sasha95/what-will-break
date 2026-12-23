@@ -4,7 +4,7 @@ import { askGithub, withoutScope } from './github.mjs'
 import { compareVersions, formatVersion, isBetween } from './versions.mjs'
 
 /** @typedef {import('./versions.mjs').Version} Version */
-/** @typedef {import('./dependencies.mjs').Upgrade} Upgrade */
+/** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
 /** @typedef {import('./release-notes.mjs').ReleaseNote} ReleaseNote */
 
 /**

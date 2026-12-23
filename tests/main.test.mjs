@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { access } from 'node:fs/promises'
+import { access, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { main } from '../src/main.mjs'
@@ -10,6 +11,7 @@ import {
   claudeAnswer,
   createFolder,
   createPackage,
+  createRepository,
   fileList,
   installFakeClaude,
   mockDownloads,
@@ -41,6 +43,7 @@ const DOWNLOADS = {
 }
 
 const FOUND_PLACE = {
+  package: 'react-dom',
   file: 'src/main.jsx',
   line: 3,
   symbol: 'ReactDOM.render',
@@ -73,12 +76,18 @@ const TWO_UPGRADES = {
  * @param {{ files?: Record<string, string | object>, downloads?: Record<string, any> }} [scenario]
  */
 async function run(t, args, { files = PROJECT, downloads = DOWNLOADS } = {}) {
-  const output = { stdout: '', stderr: '' }
-  t.mock.method(console, 'log', text => (output.stdout += `${text}\n`))
-  t.mock.method(console, 'error', text => (output.stderr += `${text}\n`))
+  const output = captureOutput(t)
   mockDownloads(t, downloads)
   const exitCode = await main(args, await createFolder(t, files))
   return { exitCode, ...output }
+}
+
+/** Collects what is printed */
+function captureOutput(t) {
+  const output = { stdout: '', stderr: '' }
+  t.mock.method(console, 'log', text => (output.stdout += `${text}\n`))
+  t.mock.method(console, 'error', text => (output.stderr += `${text}\n`))
+  return output
 }
 
 test('reports the places to change', async t => {
@@ -106,7 +115,9 @@ react 18.2.0 → 19.1.0, react-dom 18.2.0 → 19.1.0
     stderr,
     `Looking up 3 packages on npm…
 1 breaking upgrade: react 18.2.0 → 19.1.0, react-dom 18.2.0 → 19.1.0
-react 18.2.0 → 19.1.0, react-dom 18.2.0 → 19.1.0: Claude is checking the code…
+Collecting release notes and migration guides…
+Claude is reading the release notes…
+Claude is checking the code for react, react-dom…
 `,
   )
   assert.equal(exitCode, 1)
@@ -215,7 +226,7 @@ home-made 1.0.0 → 2.0.0
 
   const [{ prompt, args }] = await readCalls()
   const unpacked = args[args.indexOf('--add-dir') + 1]
-  assert.ok(prompt.includes(`- home-made: now ${unpacked}/1/current, after the upgrade ${unpacked}/1/latest`))
+  assert.ok(prompt.includes(`now ${unpacked}/1/current, after the upgrade ${unpacked}/1/target\n`))
   await assert.rejects(access(unpacked), { code: 'ENOENT' }) // Nothing is left behind
 })
 
@@ -261,8 +272,39 @@ All upgrades together
   assert.equal(exitCode, 1)
 
   const calls = await readCalls()
-  assert.equal(calls.length, 3)
-  assert.match(calls[2].prompt, /<known_places>\nsrc\/main\.jsx:3 ReactDOM\.render\n/)
+  assert.equal(calls.length, 2) // One run for both upgrades, and one for all upgrades together
+  assert.match(calls[1].prompt, /<known_places>\nsrc\/main\.jsx:3 ReactDOM\.render\n/)
+})
+
+test('shows every place under the upgrade that it belongs to', async t => {
+  const places = [
+    { ...FOUND_PLACE, package: 'home-made', symbol: 'homeMade' },
+    { ...FOUND_PLACE, line: 1 },
+    { ...FOUND_PLACE, package: 'something else', line: 2, symbol: 'unclear' },
+  ]
+  await installFakeClaude(t, { stdout: claudeAnswer(places) }, { stdout: claudeAnswer([]) })
+  const { stdout } = await run(t, [], TWO_UPGRADES)
+  const titles = stdout.split('\n').filter(line => /^\S|^ {2}src/.test(line))
+  assert.deepEqual(titles, [
+    'home-made 1.0.0 → 2.0.0',
+    '  src/main.jsx:2  unclear',
+    '  src/main.jsx:3  homeMade',
+    'react-dom 18.2.0 → 19.1.0',
+    '  src/main.jsx:1  ReactDOM.render',
+    'All upgrades together',
+    '3 places to change.',
+  ])
+})
+
+test('lets a small model shorten long release notes first', async t => {
+  const longNote = { tag_name: 'v19.0.0', body: `Removed ReactDOM.render\n${'Thanks to everybody. '.repeat(500)}` }
+  const readCalls = await installFakeClaude(t, { stdout: { ...claudeAnswer([]), result: '- 19.0.0: removed render' } })
+  await run(t, [], { downloads: { ...DOWNLOADS, [RELEASES]: [longNote] } })
+
+  const [summary, check] = await readCalls()
+  assert.ok(summary.args.includes('haiku'))
+  assert.match(summary.prompt, /Thanks to everybody/)
+  assert.match(check.prompt, /<breaking_changes>\n- 19\.0\.0: removed render\n<\/breaking_changes>/)
 })
 
 test('a failure of the last check is not a clean result', async t => {
@@ -273,25 +315,73 @@ test('a failure of the last check is not a clean result', async t => {
   assert.equal(exitCode, 2)
 })
 
-test('says when the new versions do not fit together, even without a place to change', async t => {
+const REACT_18_ONLY = {
+  version: '7.2.0',
+  peerDependencies: { react: '^18.0.0' },
+  engines: { node: '^20.19.0 || >=22' },
+}
+
+test('takes an older version when the latest one does not fit the others', async t => {
   await installFakeClaude(t, { stdout: claudeAnswer([]) })
-  const plugin = { version: '7.2.0', peerDependencies: { react: '^18.0.0' }, engines: { node: '^20.19.0 || >=22' } }
-  const { exitCode, stdout } = await run(t, [], { downloads: { ...DOWNLOADS, [latestOf('vite')]: plugin } })
-  assert.ok(
-    stdout.endsWith(`
+  const { exitCode, stdout } = await run(t, [], { downloads: { ...DOWNLOADS, [latestOf('vite')]: REACT_18_ONLY } })
+  assert.equal(
+    stdout,
+    `
+Not the latest version, because it does not fit the others:
+- react 18.2.0 instead of 19.1.0: vite 7.2.0 needs ^18.0.0
+
+react-dom 18.2.0 → 19.1.0
+  Nothing to change (checked against the release notes of 2 versions).
+
 All upgrades together
   The new versions need Node 20.19.0 or newer (vite 7.2.0).
 
+0 places to change.
+Cannot be upgraded to the latest version yet: react.
+`,
+  )
+  assert.equal(exitCode, 0)
+})
+
+test('says when the version that the user wants does not fit the others', async t => {
+  await installFakeClaude(t, { stdout: claudeAnswer([]) })
+  const downloads = { ...DOWNLOADS, 'https://registry.npmjs.org/vite/7.0.0': { ...REACT_18_ONLY, version: '7.0.0' } }
+  const { exitCode, stdout } = await run(t, ['react@latest', 'react-dom'], { downloads })
+  assert.ok(
+    stdout.endsWith(`
+All upgrades together
+  The new versions need Node 20.19.0 or newer (vite 7.0.0).
+
   react 19.1.0 does not fit the others:
-  - vite 7.2.0 needs ^18.0.0
+  - vite 7.0.0 needs ^18.0.0
     The newest version that fits is 18.2.0.
 
 0 places to change.
-Cannot be upgraded to the latest version yet: react.
+Does not fit the others: react.
 `),
     stdout,
   )
   assert.equal(exitCode, 1)
+})
+
+test('checks the upgrades that a branch has made', async t => {
+  await installFakeClaude(t, { stdout: claudeAnswer([FOUND_PLACE]) })
+  const output = captureOutput(t)
+  const folder = await createRepository(t, PROJECT)
+  const upgraded = { dependencies: { react: '^19.1.0', 'react-dom': '^19.1.0', vite: '^7.0.0' } }
+  await writeFile(join(folder, 'package.json'), JSON.stringify(upgraded))
+  mockDownloads(t, {
+    ...DOWNLOADS,
+    'https://registry.npmjs.org/react/19.1.0': DOWNLOADS[latestOf('react')],
+    'https://registry.npmjs.org/react-dom/19.1.0': DOWNLOADS[latestOf('react-dom')],
+  })
+  assert.equal(await main(['--since', 'main'], folder), 1)
+  assert.match(output.stdout, /^\nreact 18\.2\.0 → 19\.1\.0, react-dom 18\.2\.0 → 19\.1\.0\n {2}1 place to change/)
+
+  output.stdout = ''
+  await writeFile(join(folder, 'package.json'), JSON.stringify(PROJECT['package.json']))
+  assert.equal(await main(['--since', 'main'], folder), 0)
+  assert.equal(output.stdout, 'No breaking upgrades since main (0 packages changed).\n')
 })
 
 test('names a migration guide that could not be read', async t => {

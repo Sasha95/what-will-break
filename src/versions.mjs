@@ -20,6 +20,14 @@ export function formatVersion(version) {
 }
 
 /**
+ * Whether a version has a label, like "19.0.0-rc.1".
+ * @param {string} text
+ */
+export function isPreRelease(text) {
+  return text.includes('-')
+}
+
+/**
  * Negative when `a` is older than `b`, zero when they are the same, positive when `a` is newer.
  * @param {Version} a
  * @param {Version} b
@@ -48,19 +56,19 @@ export function isSameMinor(a, b) {
 }
 
 /**
- * Whether going from `current` to `latest` may break code. These upgrades do, by the rules of semantic versioning:
+ * Whether going from one version to another may break code. These upgrades do, by the rules of semantic versioning:
  *   - a new major version:            18.3.1 → 19.0.0
  *   - before 1.0, a new minor:         0.3.1 → 0.4.0
  *   - before 0.1, any new version:     0.0.3 → 0.0.4
- * @param {Version} current
- * @param {Version} latest
+ * @param {Version} from
+ * @param {Version} to
  */
-export function isBreakingUpgrade(current, latest) {
-  if (compareVersions(latest, current) <= 0) return false
+export function isBreakingUpgrade(from, to) {
+  if (compareVersions(to, from) <= 0) return false
 
-  const [major, minor] = current
-  if (major > 0) return latest[0] > major
-  if (minor > 0) return latest[0] > 0 || latest[1] > minor
+  const [major, minor] = from
+  if (major > 0) return to[0] > major
+  if (minor > 0) return to[0] > 0 || to[1] > minor
   return true
 }
 

@@ -55,11 +55,11 @@ test('unpacks both versions and removes them again', async t => {
   const { root, folders, remove } = await unpackBothVersions([
     createDependency('pkg', '1.0.0', '2.0.0', manifestOf('2.0.0')),
   ])
-  const [{ name, current, latest }] = folders
+  const [{ name, current, target }] = folders
   assert.equal(name, 'pkg')
-  assert.ok(current.startsWith(root) && latest.startsWith(root))
+  assert.ok(current.startsWith(root) && target.startsWith(root))
   assert.equal(await readFile(join(current, 'lib/index.js'), 'utf8'), 'exports.render = 1')
-  assert.deepEqual(await readdir(latest), ['package.json'])
+  assert.deepEqual(await readdir(target), ['package.json'])
 
   await remove()
   await assert.rejects(access(root), { code: 'ENOENT' })
@@ -86,7 +86,7 @@ test('writes nothing outside the folder, and only files that can be read as text
   const files = paths.filter(path => path.includes('.')) // The names of the folders have no dot
   assert.deepEqual(
     files.map(file => join(root, file)),
-    [join(folders[0].latest, 'package/index.d.ts')],
+    [join(folders[0].target, 'package/index.d.ts')],
   )
 })
 

@@ -1,6 +1,7 @@
 // Shared by the tests: temporary projects, canned downloads and a stand-in for Claude Code, so that no test needs the
 // network or an account.
 
+import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
@@ -23,6 +24,23 @@ export async function createFolder(t, files) {
     await mkdir(dirname(join(folder, path)), { recursive: true })
     await writeFile(join(folder, path), text)
   }
+  return folder
+}
+
+/**
+ * Creates a git repository with one commit, on the branch "main".
+ * @param {TestContext} t
+ * @param {Record<string, string | object>} files
+ * @returns {Promise<string>} the path of the folder
+ */
+export async function createRepository(t, files) {
+  const folder = await createFolder(t, files)
+  const git = (...args) => execFileSync('git', args, { cwd: folder })
+  git('init', '--quiet', '--initial-branch', 'main')
+  git('config', 'user.name', 'Test')
+  git('config', 'user.email', 'test@example.com')
+  git('add', '--all')
+  git('commit', '--quiet', '--allow-empty', '--message', 'First commit')
   return folder
 }
 
@@ -94,7 +112,15 @@ export function paddedToBlock(text) {
 }
 
 /** @typedef {{ stdout?: string | object, stderr?: string, exitCode?: number }} Behavior  what a program prints */
-/** @typedef {{ args: string[], prompt: string, env: Record<string, string>, folder: string }} Call */
+
+/**
+ * @typedef {object} Call
+ * @property {string[]} args
+ * @property {string} prompt
+ * @property {string} systemPrompt
+ * @property {Record<string, string>} env
+ * @property {string} folder
+ */
 
 /**
  * Puts a program that plays Claude Code first in the PATH.
@@ -109,7 +135,10 @@ export async function installFakeClaude(t, behavior, aboutAllTogether = behavior
   const program = `#!/usr/bin/env node
 const { appendFileSync, readFileSync } = require('node:fs')
 const prompt = readFileSync(0, 'utf8')
-const call = { args: process.argv.slice(2), prompt, env: process.env, folder: process.cwd() }
+const args = process.argv.slice(2)
+const systemPromptFile = args[args.indexOf('--system-prompt-file') + 1]
+const systemPrompt = args.includes('--system-prompt-file') ? readFileSync(systemPromptFile, 'utf8') : ''
+const call = { args, prompt, systemPrompt, env: process.env, folder: process.cwd() }
 appendFileSync(${JSON.stringify(callsFile)}, JSON.stringify(call) + '\\n')
 
 const isAboutAllTogether = /all upgraded at the same time/.test(prompt)
@@ -134,8 +163,18 @@ process.exitCode = exitCode
  * @param {string[]} [remarks]
  */
 export function claudeAnswer(places, remarks = []) {
-  const example = { file: 'index.js', line: 1, symbol: 'render', change: 'render was removed.', fix: 'Use createRoot.' }
-  const structured_output = { places: places.map(place => ({ ...example, ...place })), remarks }
+  const example = {
+    package: 'react',
+    file: 'index.js',
+    line: 1,
+    symbol: 'render',
+    change: 'render was removed.',
+    fix: 'Use createRoot.',
+  }
+  const structured_output = {
+    places: places.map(place => ({ ...example, ...place })),
+    remarks: remarks.map(text => ({ package: 'react', text })),
+  }
   return { type: 'result', is_error: false, result: '', structured_output }
 }
 
@@ -171,7 +210,7 @@ export function v(text) {
  * @returns {import('../src/dependencies.mjs').Dependency}
  */
 export function createDependency(name, from, to, manifest = {}) {
-  return { name, current: v(from), latest: v(to), repository: 'owner/repo', directory: '', manifest }
+  return { name, usedIn: [''], current: v(from), target: v(to), repository: 'owner/repo', directory: '', manifest }
 }
 
 /**
@@ -179,7 +218,7 @@ export function createDependency(name, from, to, manifest = {}) {
  * @param {string} from
  * @param {string} to
  * @param {string[]} [names]
- * @returns {import('../src/dependencies.mjs').Upgrade}
+ * @returns {import('../src/upgrades.mjs').Upgrade}
  */
 export function createUpgrade(from, to, names = ['pkg']) {
   const packages = names.map(name => createDependency(name, from, to))

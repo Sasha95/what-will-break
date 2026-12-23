@@ -4,7 +4,7 @@ import { repositoryFileAddress, withoutScope } from './github.mjs'
 import { fetchText } from './http.mjs'
 import { formatVersion, isBetween, parseVersion } from './versions.mjs'
 
-/** @typedef {import('./dependencies.mjs').Upgrade} Upgrade */
+/** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
 /** @typedef {import('./dependencies.mjs').Dependency} Dependency */
 /** @typedef {import('./release-notes.mjs').ReleaseNote} ReleaseNote */
 

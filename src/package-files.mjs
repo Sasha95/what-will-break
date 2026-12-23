@@ -3,13 +3,13 @@
 // Claude gets the differences between the package.json files as text. When a release has no notes, it also gets both
 // versions, unpacked in a temporary folder, to compare them. Nothing from a package is ever run.
 
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { fetchBytes } from './http.mjs'
 import { fetchManifest } from './npm.mjs'
 import { readTar } from './tar.mjs'
+import { createTemporaryFolder } from './temporary-folder.mjs'
 import { lowestAllowedVersion } from './version-ranges.mjs'
 import { formatVersion, isBreakingUpgrade } from './versions.mjs'
 
@@ -27,11 +27,11 @@ const MAX_FIELD_LENGTH = 1_500
  */
 export async function describeManifestChanges(packages) {
   const texts = await Promise.all(
-    packages.map(async ({ name, current, latest, manifest }) => {
+    packages.map(async ({ name, current, target, manifest }) => {
       const before = await fetchManifest(name, current).catch(() => null) // The check is possible without it
       const changes = before ? listManifestChanges(before, manifest) : []
       if (changes.length === 0) return ''
-      return [`${name} ${formatVersion(current)} → ${formatVersion(latest)}`, ...changes].join('\n')
+      return [`${name} ${formatVersion(current)} → ${formatVersion(target)}`, ...changes].join('\n')
     }),
   )
   return texts.filter(text => text !== '').join('\n\n')
@@ -64,20 +64,19 @@ function listManifestChanges(before, after) {
  * Both versions of some packages in a temporary folder.
  * @typedef {object} UnpackedPackages
  * @property {string} root  the temporary folder
- * @property {{ name: string, current: string, latest: string }[]} folders  where the two versions of a package are
+ * @property {{ name: string, current: string, target: string }[]} folders  where the two versions of a package are
  * @property {() => Promise<void>} remove  deletes the temporary folder
  */
 
 const MAX_PACKAGE_SIZE = 150_000_000 // bytes, unpacked
 
 /**
- * Downloads and unpacks the current and the latest version of packages.
+ * Downloads and unpacks packages in the version that the project has, and in the one that it gets.
  * @param {Dependency[]} packages
  * @returns {Promise<UnpackedPackages>}
  */
 export async function unpackBothVersions(packages) {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'what-will-break-')))
-  const remove = () => rm(root, { recursive: true, force: true })
+  const { path: root, remove } = await createTemporaryFolder()
   const unpackInto = async (folderName, manifest) => {
     const folder = join(root, folderName)
     await unpack(await downloadPackage(manifest), folder)
@@ -88,7 +87,7 @@ export async function unpackBothVersions(packages) {
       packages.map(async ({ name, current, manifest }, index) => ({
         name,
         current: await unpackInto(join(`${index + 1}`, 'current'), await fetchManifest(name, current)),
-        latest: await unpackInto(join(`${index + 1}`, 'latest'), manifest),
+        target: await unpackInto(join(`${index + 1}`, 'target'), manifest),
       })),
     )
     return { root, folders, remove }

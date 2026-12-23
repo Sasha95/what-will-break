@@ -1,23 +1,17 @@
 // What the npm registry knows about a package.
 
 import { fetchJson } from './http.mjs'
-import { formatVersion, parseVersion } from './versions.mjs'
+import { allows, isRange } from './version-ranges.mjs'
+import { compareVersions, formatVersion, isPreRelease, parseVersion } from './versions.mjs'
 
 /** @typedef {import('./versions.mjs').Version} Version */
+/** @typedef {import('./dependencies.mjs').Manifest} Manifest */
 
 // npm's short answer: it lists the versions without their READMEs and authors, and is several times smaller
-const VERSIONS_ONLY = { Accept: 'application/vnd.npm.install-v1+json' }
+const SHORT_ANSWER = { Accept: 'application/vnd.npm.install-v1+json' }
 
 /**
- * The package.json of the latest version, or null when npm does not have the package.
- * @param {string} packageName
- */
-export function fetchLatestManifest(packageName) {
-  return fetchJson(`${addressOf(packageName)}/latest`)
-}
-
-/**
- * The package.json of any published version, or null when there is no such version.
+ * The package.json of a published version, or null when there is no such version.
  * @param {string} packageName
  * @param {Version} version
  */
@@ -26,14 +20,42 @@ export function fetchManifest(packageName, version) {
 }
 
 /**
+ * The package.json of the version that `npm install <name>@<wanted>` would install, or null when there is none.
+ * @param {string} packageName
+ * @param {string} wanted  a tag like "latest", a version, or a range like "18" and "^18.2.0"
+ */
+export async function fetchManifestFor(packageName, wanted) {
+  const isWholeVersion = /^\d+\.\d+\.\d+/.test(wanted)
+  if (isWholeVersion || !isRange(wanted)) {
+    return fetchJson(`${addressOf(packageName)}/${encodeURIComponent(wanted)}`)
+  }
+  const fitting = (await fetchPublishedVersions(packageName)).filter(version => allows(wanted, version))
+  const newest = fitting.sort(compareVersions).at(-1)
+  return newest ? fetchManifest(packageName, newest) : null
+}
+
+/**
  * All versions that were ever published, without pre-releases.
  * @param {string} packageName
  * @returns {Promise<Version[]>}
  */
 export async function fetchPublishedVersions(packageName) {
-  const answer = await fetchJson(addressOf(packageName), VERSIONS_ONLY)
-  const stable = Object.keys(answer?.versions ?? {}).filter(version => !version.includes('-'))
-  return stable.map(parseVersion).filter(version => version !== null)
+  const manifests = await fetchPublishedManifests(packageName)
+  return manifests.map(({ version }) => version)
+}
+
+/**
+ * All versions that were ever published, without pre-releases, each with the most important parts of its package.json:
+ * what it needs, and where to download it.
+ * @param {string} packageName
+ * @returns {Promise<{ version: Version, manifest: Manifest }[]>}
+ */
+export async function fetchPublishedManifests(packageName) {
+  const answer = await fetchJson(addressOf(packageName), SHORT_ANSWER)
+  return Object.entries(answer?.versions ?? {}).flatMap(([text, manifest]) => {
+    const version = parseVersion(text)
+    return version && !isPreRelease(text) ? [{ version, manifest }] : []
+  })
 }
 
 /** "@scope/name" → "https://registry.npmjs.org/@scope%2Fname" */

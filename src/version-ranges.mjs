@@ -14,6 +14,14 @@ import { compareVersions } from './versions.mjs'
  */
 
 /**
+ * Whether a text is a range (or a version): "^18.2.0" and "18" are, a tag like "latest" is not.
+ * @param {string} text
+ */
+export function isRange(text) {
+  return readRange(text) !== null
+}
+
+/**
  * Whether a range allows a version. A range that cannot be read allows every version, so that a spelling we do not
  * know never looks like a problem.
  * @param {string} range

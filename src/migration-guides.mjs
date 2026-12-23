@@ -10,7 +10,7 @@ import { compareVersions, formatVersion, isSameMinor } from './versions.mjs'
 import { readWebPage } from './web-page.mjs'
 
 /** @typedef {import('./versions.mjs').Version} Version */
-/** @typedef {import('./dependencies.mjs').Upgrade} Upgrade */
+/** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
 /** @typedef {import('./release-notes.mjs').ReleaseNote} ReleaseNote */
 
 /**

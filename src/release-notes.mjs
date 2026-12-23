@@ -8,7 +8,7 @@ import { fetchPublishedVersions } from './npm.mjs'
 import { breakingReleases, compareVersions, formatVersion, isSameMinor } from './versions.mjs'
 
 /** @typedef {import('./versions.mjs').Version} Version */
-/** @typedef {import('./dependencies.mjs').Upgrade} Upgrade */
+/** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
 /** @typedef {import('./migration-guides.mjs').Guide} Guide */
 
 /**
