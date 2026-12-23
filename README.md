@@ -112,3 +112,7 @@ Start with `src/main.mjs`: it goes through the steps above one by one.
 | `src/http.mjs`, `src/concurrency.mjs` | Downloads, and doing several things at once |
 
 `npm test` runs the tests. They need neither the network nor a Claude account.
+
+## License
+
+[MIT](LICENSE)

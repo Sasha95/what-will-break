@@ -2,6 +2,7 @@
   "name": "what-will-break",
   "version": "0.1.0",
   "description": "Find the code that breaks when you upgrade your npm dependencies, before you upgrade them.",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "what-will-break": "what-will-break.mjs"
