@@ -2,10 +2,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { collectReleaseNotes, fitIntoPrompt } from '../src/release-notes.mjs'
 import { formatVersion } from '../src/versions.mjs'
-import { createUpgrade, mockDownloads, published, setVariable, v } from './helpers.mjs'
+import { createUpgrade, fileList, mockDownloads, published, setVariable, v } from './helpers.mjs'
 
 const VERSIONS = 'https://registry.npmjs.org/pkg'
 const RELEASES = 'https://api.github.com/repos/owner/repo/releases?per_page=100&page=1'
+const FILES = 'https://api.github.com/repos/owner/repo/git/trees/HEAD?recursive=1'
+const RAW = 'https://raw.githubusercontent.com/owner/repo/HEAD'
 const changelogOf = version => `https://cdn.jsdelivr.net/npm/pkg@${version}/CHANGELOG.md`
 
 /** A note whose text is repeated, for example note('19.0.0', 'x', 5000) */
@@ -65,6 +67,8 @@ test('says which download failed when notes are missing because of it', async t 
   assert.deepEqual(await collectReleaseNotes(createUpgrade('1.0.0', '2.0.0')), {
     text: '',
     versions: [],
+    guidesText: '',
+    guides: [],
     missing: [[2, 0, 0]],
     problem: 'api.github.com answered HTTP 403',
   })
@@ -81,6 +85,50 @@ test('does not mind a failed download when the other source has everything', asy
   assert.equal(problem, null)
 })
 
+test('adds the migration guides, and does not miss the notes of a release that has one', async t => {
+  mockDownloads(t, {
+    [VERSIONS]: published('1.0.0', '2.0.0', '3.0.0'),
+    [RELEASES]: [{ tag_name: 'v3.0.0', body: 'Notes' }],
+    [FILES]: fileList('docs/migrate-to-2.md'),
+    [`${RAW}/docs/migrate-to-2.md`]: '# Migrate to 2\n\nUse createRoot.',
+  })
+  const { guidesText, guides, missing, problem } = await collectReleaseNotes(createUpgrade('1.0.0', '3.0.0'))
+  assert.equal(
+    guidesText,
+    `# Migration guide for 2.0.0, from ${RAW}/docs/migrate-to-2.md\n\n# Migrate to 2\n\nUse createRoot.`,
+  )
+  assert.equal(guides.length, 1)
+  assert.deepEqual(missing, [])
+  assert.equal(problem, null)
+})
+
+test('says so when it could not look for guides', async t => {
+  mockDownloads(t, {
+    [VERSIONS]: published('1.0.0', '2.0.0'),
+    [FILES]: 500,
+    [changelogOf('2.0.0')]: '## 2.0.0\n- Removed render',
+  })
+  const { missing, problem } = await collectReleaseNotes(createUpgrade('1.0.0', '2.0.0'))
+  assert.deepEqual(missing, [])
+  assert.equal(problem, 'api.github.com answered HTTP 500')
+})
+
+test('gives long guides an equal share and leaves short ones as they are', async t => {
+  mockDownloads(t, {
+    [VERSIONS]: published('1.0.0', '2.0.0', '3.0.0', '4.0.0'),
+    [FILES]: fileList('docs/migrate-to-2.md', 'docs/migrate-to-3.md', 'docs/migrate-to-4.md'),
+    [`${RAW}/docs/migrate-to-2.md`]: 'A short guide.',
+    [`${RAW}/docs/migrate-to-3.md`]: 'A line for 3\n'.repeat(10_000),
+    [`${RAW}/docs/migrate-to-4.md`]: 'A line for 4\n'.repeat(10_000),
+  })
+  const { guidesText } = await collectReleaseNotes(createUpgrade('1.0.0', '4.0.0'))
+  const count = text => guidesText.split(text).length - 1
+  assert.ok(guidesText.length > 79_000 && guidesText.length < 81_000, `${guidesText.length} characters`)
+  assert.equal(count('A short guide.'), 1)
+  assert.equal(count('A line for 3'), count('A line for 4'))
+  assert.equal(count('The rest of this text was left out'), 2)
+})
+
 test('puts the oldest release first', () => {
   const { text } = fitIntoPrompt([note('2.0.1', 'fix'), note('2.0.0', 'big'), note('1.9.0', 'small')], [v('2.0.0')])
   assert.equal(text, '## 1.9.0\n\nsmall\n\n## 2.0.0\n\nbig\n\n## 2.0.1\n\nfix')
@@ -92,7 +140,7 @@ test('keeps a part of every breaking release, however long the notes are', () =>
   const { text, versions } = fitIntoPrompt(longNotes, breaking.map(v))
 
   assert.ok(text.length < 61_000, `${text.length} characters`)
-  assert.equal(text.match(/The rest of these notes was left out/g)?.length, versions.length)
+  assert.equal(text.match(/The rest of this text was left out/g)?.length, versions.length)
   assert.deepEqual(versions.map(formatVersion), ['15.0.0', '16.0.0', '17.0.0', '18.0.0', '18.1.0', '19.0.1'])
 })
 

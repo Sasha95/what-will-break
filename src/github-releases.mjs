@@ -1,6 +1,6 @@
 // Release notes from GitHub releases.
 
-import { fetchJson } from './http.mjs'
+import { askGithub, withoutScope } from './github.mjs'
 import { compareVersions, formatVersion, isBetween } from './versions.mjs'
 
 /** @typedef {import('./versions.mjs').Version} Version */
@@ -19,21 +19,6 @@ import { compareVersions, formatVersion, isBetween } from './versions.mjs'
 const PAGE_SIZE = 100 // the most that GitHub returns at once
 const MAX_PAGES = 5
 const MAX_MISSED_RELEASES = 10
-
-/**
- * The repository of an npm package as "owner/name", or null when it is not on GitHub.
- * npm allows several spellings: "git+https://github.com/react/react.git", "git@github.com:user/repo.git",
- * "github:user/repo", "user/repo", or an object with one of them as its `url`.
- * @param {string | { url?: string } | undefined} repository
- * @returns {string | null}
- */
-export function githubRepository(repository) {
-  const address = typeof repository === 'string' ? repository : (repository?.url ?? '')
-  const match =
-    address.match(/github\.com[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[#/]|$)/) ??
-    address.match(/^(?:github:)?([\w.-]+)\/([\w.-]+)$/)
-  return match ? `${match[1]}/${match[2]}` : null
-}
 
 /**
  * Takes a release tag apart. Null for pre-releases and for tags without a version.
@@ -139,11 +124,6 @@ function ownReleases(releases, upgrade) {
   return releases.filter(release => isNamed(release) || (plainOnesAreOlder && isPlain(release)))
 }
 
-/** "@vitejs/plugin-react" → "plugin-react" */
-function withoutScope(name) {
-  return name.replace(/^@[^/]+\//, '')
-}
-
 /** The releases in GitHub's answers, without drafts, pre-releases and tags that have no version */
 function toReleases(answers) {
   const releases = []
@@ -152,21 +132,4 @@ function toReleases(answers) {
     if (parsed && !draft && !prerelease) releases.push({ tag, ...parsed, body: (body ?? '').trim() })
   }
   return releases
-}
-
-/**
- * GitHub's answer, or null when there is no such thing.
- * @param {string} path  the part of the address after api.github.com/repos/
- */
-async function askGithub(path) {
-  const token = process.env.GITHUB_TOKEN
-  const headers = { 'User-Agent': 'what-will-break', Accept: 'application/vnd.github+json' }
-  if (token) headers.Authorization = `Bearer ${token}`
-  try {
-    return await fetchJson(`https://api.github.com/repos/${path}`, headers)
-  } catch (error) {
-    const mayBeRateLimit = /HTTP (403|429)$/.test(error.message)
-    if (mayBeRateLimit && !token) error.message += '; set GITHUB_TOKEN for a higher limit'
-    throw error
-  }
 }

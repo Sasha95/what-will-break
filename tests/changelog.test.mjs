@@ -42,6 +42,13 @@ test('knows the headings that release tools write', () => {
   assert.deepEqual(versionsIn(headings.join('\n- A change\n')), versions)
 })
 
+test('knows underlined headings', () => {
+  assert.deepEqual(splitChangelog('5.0.0 / 2024-09-10\n==========\n* remove: app.del\n\n4.0.0\n-----\n* add: x'), [
+    { version: [5, 0, 0], text: '# 5.0.0 / 2024-09-10\n* remove: app.del\n' },
+    { version: [4, 0, 0], text: '## 4.0.0\n* add: x' },
+  ])
+})
+
 test('does not take a version inside the notes for a new release', () => {
   const changelog = '## 2.0.0\n### Requires Node 20.0.0\n- Read this\n#### Works with React 19.0.0 too\n## 1.0.0'
   assert.deepEqual(versionsIn(changelog), ['2.0.0', '1.0.0'])
@@ -49,7 +56,7 @@ test('does not take a version inside the notes for a new release', () => {
 
 test('takes the notes of the upgrade from the changelog in the published package', async t => {
   mockDownloads(t, { [IN_PACKAGE]: CHANGELOG })
-  const notes = await changelogNotes(createUpgrade('1.5.0', '2.0.0'))
+  const notes = await changelogNotes(createUpgrade('1.5.0', '2.0.0'), [])
   assert.deepEqual(
     notes.map(note => formatVersion(note.version)),
     ['2.0.0'],
@@ -61,22 +68,37 @@ test('looks for the changelog on GitHub when the package has none', async t => {
   const upgrade = createUpgrade('1.5.0', '2.0.0')
   upgrade.packages[0].directory = 'packages/pkg'
   const requested = mockDownloads(t, { [IN_ROOT]: CHANGELOG })
-  assert.equal((await changelogNotes(upgrade)).length, 1)
+  const files = ['CHANGELOG.md', 'packages/other/CHANGELOG.md', 'packages/pkg/CHANGELOG.md', 'docs/changelog.html']
+  assert.equal((await changelogNotes(upgrade, files)).length, 1)
   assert.deepEqual(requested, [IN_PACKAGE, IN_FOLDER, IN_ROOT])
+})
+
+test('knows the folder of a package by its name, and the changelog by its other usual names', async t => {
+  const requested = mockDownloads(t, {})
+  const upgrade = createUpgrade('1.5.0', '2.0.0', ['@scope/pkg'])
+  await changelogNotes(upgrade, ['History.md', 'packages/pkg/CHANGES.md', 'packages/other/CHANGELOG.md'])
+  const inRepository = path => `https://raw.githubusercontent.com/owner/repo/HEAD/${path}`
+  assert.deepEqual(requested.slice(1), [inRepository('packages/pkg/CHANGES.md'), inRepository('History.md')])
+})
+
+test('tries the usual places when the files of the repository are not known', async t => {
+  const requested = mockDownloads(t, {})
+  await changelogNotes(createUpgrade('1.5.0', '2.0.0'), null)
+  assert.deepEqual(requested, [IN_PACKAGE, IN_ROOT])
 })
 
 test('finds the major release in a changelog sorted by date', async t => {
   // 1.5.1 is a late fix for the current version, published after 2.0.0
   mockDownloads(t, { [IN_PACKAGE]: '## 1.5.1\n- Fix\n## 2.0.0\n- Removed render\n## 1.5.0\n- Added createRoot' })
-  const notes = await changelogNotes(createUpgrade('1.5.1', '2.0.0'))
+  const notes = await changelogNotes(createUpgrade('1.5.1', '2.0.0'), [])
   assert.deepEqual(notes, [{ version: [2, 0, 0], text: '## 2.0.0\n- Removed render' }])
 })
 
 test('reports a failed download only when no other address has the changelog', async t => {
   const upgrade = createUpgrade('1.5.0', '2.0.0')
   mockDownloads(t, { [IN_PACKAGE]: 503, [IN_ROOT]: CHANGELOG })
-  assert.equal((await changelogNotes(upgrade)).length, 1)
+  assert.equal((await changelogNotes(upgrade, ['CHANGELOG.md'])).length, 1)
 
   mockDownloads(t, { [IN_PACKAGE]: 503 })
-  await assert.rejects(changelogNotes(upgrade), { message: 'cdn.jsdelivr.net answered HTTP 503' })
+  await assert.rejects(changelogNotes(upgrade, []), { message: 'cdn.jsdelivr.net answered HTTP 503' })
 })

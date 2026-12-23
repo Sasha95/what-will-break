@@ -1,20 +1,23 @@
 // Release notes from the CHANGELOG.md of a package.
 
+import { repositoryFileAddress, withoutScope } from './github.mjs'
 import { fetchText } from './http.mjs'
 import { formatVersion, isBetween, parseVersion } from './versions.mjs'
 
 /** @typedef {import('./dependencies.mjs').Upgrade} Upgrade */
+/** @typedef {import('./dependencies.mjs').Dependency} Dependency */
 /** @typedef {import('./release-notes.mjs').ReleaseNote} ReleaseNote */
 
 /**
  * The notes from the first changelog that says something about the upgrade. Packages that are released together share
  * one changelog, so only the first package is looked up.
  * @param {Upgrade} upgrade
+ * @param {string[] | null} repositoryFiles  the files in the package's repository, null when they are not known
  * @returns {Promise<ReleaseNote[]>}
  */
-export async function changelogNotes(upgrade) {
+export async function changelogNotes(upgrade, repositoryFiles) {
   let problem
-  for (const address of changelogAddresses(upgrade)) {
+  for (const address of changelogAddresses(upgrade, repositoryFiles)) {
     try {
       const changelog = await fetchText(address)
       const notes = splitChangelog(changelog ?? '').filter(note => isBetween(note.version, upgrade.from, upgrade.to))
@@ -27,19 +30,34 @@ export async function changelogNotes(upgrade) {
   return []
 }
 
+/** Where a changelog can be: in the published package, or in the repository */
+function changelogAddresses(upgrade, repositoryFiles) {
+  const [mainPackage] = upgrade.packages
+  const inPackage = `https://cdn.jsdelivr.net/npm/${mainPackage.name}@${formatVersion(upgrade.to)}/CHANGELOG.md`
+  const inRepository = findChangelogs(mainPackage, repositoryFiles ?? usualChangelogs(mainPackage))
+  return [inPackage, ...inRepository.map(path => repositoryFileAddress(upgrade.repository, path))]
+}
+
+/** @param {Dependency} dependency */
+function usualChangelogs({ repository, directory }) {
+  if (!repository) return []
+  return directory ? [`${directory}/CHANGELOG.md`, 'CHANGELOG.md'] : ['CHANGELOG.md']
+}
+
 /**
- * Where a changelog can be: in the published package, in the package's folder on GitHub, or in the repository's root.
- * @param {Upgrade} upgrade
+ * The changelogs that can be about a package: in its own folder first, then in the root of the repository. When npm
+ * does not know the folder, it is one with the name of the package, like "packages/eslint-config-airbnb-base".
+ * @param {Dependency} dependency
+ * @param {string[]} files
  */
-function changelogAddresses(upgrade) {
-  const { name, directory } = upgrade.packages[0]
-  const addresses = [`https://cdn.jsdelivr.net/npm/${name}@${formatVersion(upgrade.to)}/CHANGELOG.md`]
-  if (upgrade.repository) {
-    const root = `https://raw.githubusercontent.com/${upgrade.repository}/HEAD`
-    if (directory) addresses.push(`${root}/${directory}/CHANGELOG.md`)
-    addresses.push(`${root}/CHANGELOG.md`)
-  }
-  return addresses
+function findChangelogs({ name, directory }, files) {
+  const changelogs = files.filter(path => /(^|\/)(changelog|changes|history)\.(md|markdown)$/i.test(path))
+  const folderOf = path => path.split('/').slice(0, -1).join('/')
+  const isOwnFolder = folder => (directory ? folder === directory : folder.split('/').at(-1) === withoutScope(name))
+  return [
+    ...changelogs.filter(path => isOwnFolder(folderOf(path))),
+    ...changelogs.filter(path => folderOf(path) === ''),
+  ]
 }
 
 // A heading that starts with a version: "## 19.0.0 (December 5, 2024)", "# [2.1.0](https://…)", "## v1.2.3",
@@ -55,7 +73,7 @@ export function splitChangelog(changelog) {
   /** @type {ReleaseNote[]} */
   const notes = []
   let releaseLevel = Infinity // the level of the latest release heading
-  for (const line of changelog.split('\n')) {
+  for (const line of withHashHeadings(changelog).split('\n')) {
     const level = headingLevel(line)
     const version = level > 0 ? parseVersion(line) : null
 
@@ -69,6 +87,14 @@ export function splitChangelog(changelog) {
     }
   }
   return notes
+}
+
+/** Some changelogs, like the one of Express, underline their headings: "5.0.0 / 2024-09-10" above "=====" */
+function withHashHeadings(changelog) {
+  return changelog.replace(/^(\S.*)\n(={3,}|-{3,})[ \t]*$/gm, (_, title, line) => {
+    const marks = line.startsWith('=') ? '#' : '##'
+    return `${marks} ${title}`
+  })
 }
 
 /**

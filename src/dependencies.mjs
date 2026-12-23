@@ -2,9 +2,10 @@
 
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { githubRepository } from './github-releases.mjs'
+import { githubRepository } from './github.mjs'
 import { fetchLatestManifest } from './npm.mjs'
-import { compareVersions, isBreakingUpgrade, lowestAllowedVersion, parseVersion } from './versions.mjs'
+import { lowestAllowedVersion } from './version-ranges.mjs'
+import { compareVersions, isBreakingUpgrade, parseVersion } from './versions.mjs'
 
 /** @typedef {import('./versions.mjs').Version} Version */
 
@@ -16,6 +17,15 @@ import { compareVersions, isBreakingUpgrade, lowestAllowedVersion, parseVersion 
  * @property {Version} latest  what `npm install <name>@latest` would install
  * @property {string | null} repository  "owner/name" on GitHub, null when it is hosted elsewhere
  * @property {string} directory  the package's folder in its repository, '' for the root
+ * @property {Manifest} manifest  the package.json of the latest version
+ */
+
+/**
+ * The parts of a published package.json that matter here.
+ * @typedef {object} Manifest
+ * @property {{ node?: string }} [engines]
+ * @property {Record<string, string>} [peerDependencies]
+ * @property {{ tarball: string }} [dist]  where the package can be downloaded
  */
 
 /**
@@ -28,11 +38,12 @@ import { compareVersions, isBreakingUpgrade, lowestAllowedVersion, parseVersion 
  */
 
 /**
- * A breaking upgrade to check. Packages that are released together, like react and react-dom, form one upgrade.
+ * A breaking upgrade to check. Packages that are released together, like react and react-dom, form one upgrade, and so
+ * do a package and its types, like react and @types/react.
  * @typedef {object} Upgrade
- * @property {Dependency[]} packages
+ * @property {Dependency[]} packages  the first one is the one that release notes are about
  * @property {Version} from  the oldest current version of the packages
- * @property {Version} to  the latest version, the same for all of them
+ * @property {Version} to  the latest version of the first package
  * @property {string | null} repository
  */
 
@@ -90,7 +101,7 @@ export async function lookUp({ name, range }, projectDir) {
 
   const repository = githubRepository(manifest.repository)
   const directory = manifest.repository?.directory ?? ''
-  return { name, found: { name, current, latest, repository, directory } }
+  return { name, found: { name, current, latest, repository, directory, manifest } }
 }
 
 /**
@@ -124,27 +135,47 @@ async function installedVersion(name, projectDir) {
 }
 
 /**
- * Picks the dependencies whose latest version is a breaking upgrade. The ones released together (from one repository,
- * with the same latest version) become one upgrade, so they share the release notes and one run of Claude.
+ * Picks the dependencies whose latest version is a breaking upgrade. The ones that belong together become one upgrade,
+ * so they share the release notes and one run of Claude.
  * @param {Dependency[]} dependencies
  * @returns {Upgrade[]}
  */
 export function findBreakingUpgrades(dependencies) {
   /** @type {Upgrade[]} */
   const upgrades = []
-  for (const dependency of dependencies) {
+  const typesLast = dependencies.toSorted((a, b) => Number(isTypesPackage(a.name)) - Number(isTypesPackage(b.name)))
+  for (const dependency of typesLast) {
     const { current, latest, repository } = dependency
     if (!isBreakingUpgrade(current, latest)) continue
 
-    const releasedTogether = upgrades.find(
-      upgrade => repository !== null && upgrade.repository === repository && compareVersions(upgrade.to, latest) === 0,
+    const sameUpgrade = upgrades.find(
+      upgrade => isReleasedWith(upgrade, dependency) || hasTypesPackage(upgrade, dependency),
     )
-    if (releasedTogether) {
-      releasedTogether.packages.push(dependency)
-      if (compareVersions(current, releasedTogether.from) < 0) releasedTogether.from = current
+    if (sameUpgrade) {
+      sameUpgrade.packages.push(dependency)
+      if (compareVersions(current, sameUpgrade.from) < 0) sameUpgrade.from = current
     } else {
       upgrades.push({ packages: [dependency], from: current, to: latest, repository })
     }
   }
   return upgrades
+}
+
+/** Whether a package comes from the same repository, with the same version */
+function isReleasedWith(upgrade, { latest, repository }) {
+  return repository !== null && upgrade.repository === repository && compareVersions(upgrade.to, latest) === 0
+}
+
+/** Whether a package has the types for the upgrade: @types/react 19 for react 19. Such packages have no notes. */
+function hasTypesPackage(upgrade, { name, latest }) {
+  return upgrade.to[0] === latest[0] && upgrade.packages.some(dependency => typesPackageOf(dependency.name) === name)
+}
+
+/** "react" → "@types/react", "@babel/core" → "@types/babel__core" */
+function typesPackageOf(name) {
+  return `@types/${name.replace(/^@/, '').replace('/', '__')}`
+}
+
+function isTypesPackage(name) {
+  return name.startsWith('@types/')
 }

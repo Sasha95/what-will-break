@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { findBreakingUpgrades, lookUp, readDependencies } from '../src/dependencies.mjs'
-import { createFolder, mockDownloads } from './helpers.mjs'
+import { createDependency, createFolder, mockDownloads } from './helpers.mjs'
 
 const latestOf = name => `https://registry.npmjs.org/${name}/latest`
 
@@ -31,7 +31,8 @@ test('says what is wrong with package.json', async t => {
 test('compares the installed version with the latest one on npm', async t => {
   const folder = await createFolder(t, { 'node_modules/@scope/pkg/package.json': { version: '1.4.2' } })
   const repository = { url: 'git+https://github.com/owner/repo.git', directory: 'packages/pkg' }
-  mockDownloads(t, { [latestOf('@scope%2Fpkg')]: { version: '2.0.0', repository } })
+  const manifest = { version: '2.0.0', repository, engines: { node: '>=20' } }
+  mockDownloads(t, { [latestOf('@scope%2Fpkg')]: manifest })
   assert.deepEqual(await lookUp({ name: '@scope/pkg', range: '^1.0.0' }, folder), {
     name: '@scope/pkg',
     found: {
@@ -40,6 +41,7 @@ test('compares the installed version with the latest one on npm', async t => {
       latest: [2, 0, 0],
       repository: 'owner/repo',
       directory: 'packages/pkg',
+      manifest,
     },
   })
 })
@@ -113,13 +115,12 @@ test('does not mistake a failed download for a package that is not on npm', asyn
 })
 
 test('joins packages that are released together into one upgrade', () => {
-  const dependency = (name, current, latest, repository) => ({ name, current, latest, repository, directory: '' })
-  const react = dependency('react', [18, 2, 0], [19, 1, 0], 'react/react')
-  const reactDom = dependency('react-dom', [17, 0, 2], [19, 1, 0], 'react/react')
-  const plugin = dependency('eslint-plugin-react-hooks', [4, 6, 0], [7, 0, 0], 'react/react')
-  const homeMade = dependency('home-made', [1, 0, 0], [2, 0, 0], null)
-  const alsoHomeMade = dependency('also-home-made', [1, 0, 0], [2, 0, 0], null)
-  const upToDate = dependency('vite', [7, 0, 0], [7, 2, 0], 'vitejs/vite')
+  const react = createDependency('react', '18.2.0', '19.1.0')
+  const reactDom = createDependency('react-dom', '17.0.2', '19.1.0')
+  const plugin = createDependency('eslint-plugin-react-hooks', '4.6.0', '7.0.0')
+  const homeMade = { ...createDependency('home-made', '1.0.0', '2.0.0'), repository: null }
+  const alsoHomeMade = { ...createDependency('also-home-made', '1.0.0', '2.0.0'), repository: null }
+  const upToDate = createDependency('vite', '7.0.0', '7.2.0')
 
   const upgrades = findBreakingUpgrades([react, plugin, homeMade, reactDom, alsoHomeMade, upToDate])
   assert.deepEqual(
@@ -129,6 +130,23 @@ test('joins packages that are released together into one upgrade', () => {
       { packages: [plugin], from: [4, 6, 0] },
       { packages: [homeMade], from: [1, 0, 0] },
       { packages: [alsoHomeMade], from: [1, 0, 0] },
+    ],
+  )
+})
+
+test('adds the types of a package to its upgrade', () => {
+  const types = createDependency('@types/react', '18.2.0', '19.3.0')
+  const react = createDependency('react', '18.2.0', '19.1.0')
+  const typesOfOldVersion = createDependency('@types/babel__core', '6.0.0', '7.0.0')
+  const babel = createDependency('@babel/core', '6.0.0', '8.0.0')
+
+  const upgrades = findBreakingUpgrades([types, react, typesOfOldVersion, babel])
+  assert.deepEqual(
+    upgrades.map(({ packages, to }) => ({ packages, to })),
+    [
+      { packages: [react, types], to: [19, 1, 0] },
+      { packages: [babel], to: [8, 0, 0] },
+      { packages: [typesOfOldVersion], to: [7, 0, 0] },
     ],
   )
 })

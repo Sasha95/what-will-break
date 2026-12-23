@@ -4,6 +4,7 @@
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
+import { gzipSync } from 'node:zlib'
 import { parseVersion } from '../src/versions.mjs'
 
 /** @typedef {import('node:test').TestContext} TestContext */
@@ -28,8 +29,8 @@ export async function createFolder(t, files) {
 /**
  * Answers downloads without the network. An address that is not in the list does not exist (HTTP 404).
  * @param {TestContext} t
- * @param {Record<string, string | object | number | Error>} answers  address → a text, an object to send as JSON, the
- *   HTTP status of a failure, or the error of a server that cannot be reached
+ * @param {Record<string, string | object | number | Error | Response>} answers  address → a text, bytes, an object to
+ *   send as JSON, the HTTP status of a failure, the error of a server that cannot be reached, or a complete answer
  * @returns {string[]} the addresses that were asked for, updated while the test runs
  */
 export function mockDownloads(t, answers) {
@@ -39,8 +40,10 @@ export function mockDownloads(t, answers) {
     requested.push(address)
     const answer = answers[address] ?? 404
     if (answer instanceof Error) throw answer
+    if (answer instanceof Response) return answer.clone()
     if (typeof answer === 'number') return new Response('', { status: answer })
-    return new Response(typeof answer === 'string' ? answer : JSON.stringify(answer))
+    const isReady = typeof answer === 'string' || answer instanceof Uint8Array
+    return new Response(isReady ? answer : JSON.stringify(answer))
   })
   return requested
 }
@@ -54,27 +57,75 @@ export function published(...versions) {
 }
 
 /**
+ * GitHub's answer with all files of a repository.
+ * @param {string[]} paths
+ */
+export function fileList(...paths) {
+  return { tree: paths.map(path => ({ type: 'blob', path })) }
+}
+
+/**
+ * A package as npm stores it: a compressed tar archive.
+ * @param {Record<string, string>} files  path → text
+ */
+export function createPackage(files) {
+  const blocks = Object.entries(files).flatMap(([path, text]) => [tarHeader(path, text.length), paddedToBlock(text)])
+  return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)])) // Two empty blocks mark the end
+}
+
+/**
+ * The block in front of a file in a tar archive.
+ * @param {string} path
+ * @param {number} size
+ * @param {string} [type]  '0' for a file, '2' for a link, '5' for a folder
+ */
+export function tarHeader(path, size, type = '0') {
+  const header = Buffer.alloc(512)
+  header.write(path, 0)
+  header.write(size.toString(8).padStart(11, '0'), 124)
+  header.write(type, 156)
+  header.write('ustar', 257)
+  return header
+}
+
+/** @param {string} text */
+export function paddedToBlock(text) {
+  return Buffer.concat([Buffer.from(text), Buffer.alloc((512 - (text.length % 512)) % 512)])
+}
+
+/** @typedef {{ stdout?: string | object, stderr?: string, exitCode?: number }} Behavior  what a program prints */
+/** @typedef {{ args: string[], prompt: string, env: Record<string, string>, folder: string }} Call */
+
+/**
  * Puts a program that plays Claude Code first in the PATH.
  * @param {TestContext} t
- * @param {{ stdout?: string | object, stderr?: string, exitCode?: number }} behavior
- * @returns {Promise<() => Promise<{ args: string[], prompt: string, env: Record<string, string>, folder: string }>>}
- *   reads how the program was called
+ * @param {Behavior} behavior
+ * @param {Behavior} [aboutAllTogether]  for the question about all upgrades together; the same when it is left out
+ * @returns {Promise<() => Promise<Call[]>>} reads how the program was called, in the order of the calls
  */
-export async function installFakeClaude(t, { stdout = '', stderr = '', exitCode = 0 }) {
-  const folder = await createFolder(t, {})
-  const callFile = join(folder, 'call.json')
-  const output = typeof stdout === 'string' ? stdout : JSON.stringify(stdout)
+export async function installFakeClaude(t, behavior, aboutAllTogether = behavior) {
+  const folder = await createFolder(t, { 'calls.jsonl': '' })
+  const callsFile = join(folder, 'calls.jsonl')
   const program = `#!/usr/bin/env node
-const { readFileSync, writeFileSync } = require('node:fs')
-const call = { args: process.argv.slice(2), prompt: readFileSync(0, 'utf8'), env: process.env, folder: process.cwd() }
-writeFileSync(${JSON.stringify(callFile)}, JSON.stringify(call))
-process.stdout.write(${JSON.stringify(output)})
-process.stderr.write(${JSON.stringify(stderr)})
-process.exitCode = ${exitCode}
+const { appendFileSync, readFileSync } = require('node:fs')
+const prompt = readFileSync(0, 'utf8')
+const call = { args: process.argv.slice(2), prompt, env: process.env, folder: process.cwd() }
+appendFileSync(${JSON.stringify(callsFile)}, JSON.stringify(call) + '\\n')
+
+const isAboutAllTogether = /all upgraded at the same time/.test(prompt)
+const { stdout = '', stderr = '', exitCode = 0 } = isAboutAllTogether
+  ? ${JSON.stringify(aboutAllTogether)}
+  : ${JSON.stringify(behavior)}
+process.stdout.write(typeof stdout === 'string' ? stdout : JSON.stringify(stdout))
+process.stderr.write(stderr)
+process.exitCode = exitCode
 `
   await writeFile(join(folder, 'claude'), program, { mode: 0o755 })
   setVariable(t, 'PATH', folder + delimiter + process.env.PATH)
-  return async () => JSON.parse(await readFile(callFile, 'utf8'))
+  return async () => {
+    const calls = await readFile(callsFile, 'utf8')
+    return calls.trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
+  }
 }
 
 /**
@@ -113,6 +164,17 @@ export function v(text) {
 }
 
 /**
+ * @param {string} name
+ * @param {string} from
+ * @param {string} to
+ * @param {import('../src/dependencies.mjs').Manifest} [manifest]  the package.json of the new version
+ * @returns {import('../src/dependencies.mjs').Dependency}
+ */
+export function createDependency(name, from, to, manifest = {}) {
+  return { name, current: v(from), latest: v(to), repository: 'owner/repo', directory: '', manifest }
+}
+
+/**
  * An upgrade of one or more packages from the repository "owner/repo".
  * @param {string} from
  * @param {string} to
@@ -120,8 +182,6 @@ export function v(text) {
  * @returns {import('../src/dependencies.mjs').Upgrade}
  */
 export function createUpgrade(from, to, names = ['pkg']) {
-  const [current, latest] = [v(from), v(to)]
-  const repository = 'owner/repo'
-  const packages = names.map(name => ({ name, current, latest, repository, directory: '' }))
-  return { packages, from: current, to: latest, repository }
+  const packages = names.map(name => createDependency(name, from, to))
+  return { packages, from: v(from), to: v(to), repository: 'owner/repo' }
 }

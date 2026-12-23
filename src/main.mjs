@@ -1,20 +1,28 @@
 // The whole run, step by step:
 //
 //   1. dependencies.mjs   finds the dependencies whose latest version is a breaking upgrade
-//   2. release-notes.mjs  collects what changed, from GitHub releases and CHANGELOG.md
-//   3. claude.mjs         lets Claude Code find the affected code
-//   4. report.mjs         prints the places to change
+//   2. release-notes.mjs  collects what changed: release notes and migration guides
+//   3. claude.mjs         lets Claude Code find the code that each upgrade affects
+//   4. requirements.mjs   compares the new versions with each other; then Claude looks at all upgrades together
+//   5. report.mjs         prints the places to change
 
 import { parseArgs } from 'node:util'
 import { findAffectedCode } from './claude.mjs'
 import { mapWithLimit } from './concurrency.mjs'
 import { findBreakingUpgrades, lookUp, readDependencies } from './dependencies.mjs'
+import { describeManifestChanges, unpackBothVersions } from './package-files.mjs'
+import { togetherPrompt, upgradePrompt } from './prompts.mjs'
 import { collectReleaseNotes } from './release-notes.mjs'
 import * as report from './report.mjs'
+import { findConflicts, neededNodeVersion } from './requirements.mjs'
 import { findImportLines, readSourceFiles } from './source-code.mjs'
 
+/** @typedef {import('./dependencies.mjs').Dependency} Dependency */
 /** @typedef {import('./dependencies.mjs').Upgrade} Upgrade */
 /** @typedef {import('./dependencies.mjs').Lookup} Lookup */
+/** @typedef {import('./claude.mjs').Answer} Answer */
+/** @typedef {import('./claude.mjs').Place} Place */
+/** @typedef {import('./release-notes.mjs').CollectedNotes} CollectedNotes */
 /** @typedef {import('./source-code.mjs').SourceFile} SourceFile */
 
 /**
@@ -22,10 +30,21 @@ import { findImportLines, readSourceFiles } from './source-code.mjs'
  * @typedef {object} Result
  * @property {Upgrade} upgrade
  * @property {string[]} importLines  the lines of the project that import the packages
- * @property {import('./release-notes.mjs').CollectedNotes | null} notes  null when npm did not answer
- * @property {import('./claude.mjs').Answer | null} answer  null in a dry run and when the check failed
+ * @property {CollectedNotes | null} notes  null when npm did not answer
+ * @property {string} manifestChanges  the differences between the package.json files of both versions
+ * @property {boolean} comparedFiles  whether Claude also got the files of both versions
+ * @property {Answer | null} answer  null in a dry run and when the check failed
  * @property {string | null} notChecked  the reason why the upgrade could not be checked
  * @property {boolean} failed  true when a download or Claude failed, so there may be more to find
+ */
+
+/**
+ * What came out for all upgrades together.
+ * @typedef {object} TogetherResult
+ * @property {import('./requirements.mjs').Conflict[]} conflicts
+ * @property {import('./requirements.mjs').NodeRequirement | null} node
+ * @property {Answer | null} answer  null when Claude did not have to look at it
+ * @property {string | null} notChecked  the reason why Claude could not look at it
  */
 
 const USAGE = `Usage: what-will-break [package...] [--dry-run]
@@ -89,43 +108,60 @@ async function checkProject(projectDir, packageNames, isDryRun) {
 
   report.printProgress(`Looking up ${report.count(dependencies.length, 'package')} on npm…`)
   const lookups = await mapWithLimit(dependencies, LOOKUPS_AT_ONCE, dependency => lookUp(dependency, projectDir))
-  const upgrades = findBreakingUpgrades(lookups.flatMap(lookup => lookup.found ?? []))
+  const found = lookups.flatMap(lookup => lookup.found ?? [])
+  const upgrades = findBreakingUpgrades(found)
   report.printUpgrades(upgrades, lookups, packageNames)
-  if (upgrades.length === 0) return exitCodeFor(lookups, [])
+  if (upgrades.length === 0) return exitCodeFor(lookups, [], null)
 
   const sourceFiles = await readSourceFiles(projectDir)
   const results = await mapWithLimit(upgrades, CLAUDE_RUNS_AT_ONCE, async upgrade => {
-    const result = await checkUpgrade(upgrade, sourceFiles, projectDir, isDryRun)
+    const result = await checkUpgrade(upgrade, upgrades, sourceFiles, projectDir, isDryRun)
     report.printResult(result) // Right away: the other upgrades may take minutes
     return result
   })
-  if (!isDryRun) report.printSummary(results)
-  return exitCodeFor(lookups, results)
+  const together = await checkTogether(found, upgrades, results, projectDir)
+  report.printTogether(together)
+  if (!isDryRun) report.printSummary(results, together)
+  return exitCodeFor(lookups, results, together)
 }
 
 /**
  * Checks one upgrade. Never throws, so a problem with one upgrade does not stop the others.
  * @param {Upgrade} upgrade
+ * @param {Upgrade[]} allUpgrades
  * @param {SourceFile[]} sourceFiles
  * @param {string} projectDir
  * @param {boolean} isDryRun
  * @returns {Promise<Result>}
  */
-async function checkUpgrade(upgrade, sourceFiles, projectDir, isDryRun) {
+async function checkUpgrade(upgrade, allUpgrades, sourceFiles, projectDir, isDryRun) {
   const packageNames = upgrade.packages.map(dependency => dependency.name)
   const importLines = findImportLines(sourceFiles, packageNames)
   /** @type {Result} */
-  const result = { upgrade, importLines, notes: null, answer: null, notChecked: null, failed: false }
+  const result = {
+    upgrade,
+    importLines,
+    notes: null,
+    manifestChanges: '',
+    comparedFiles: false,
+    answer: null,
+    notChecked: null,
+    failed: false,
+  }
   try {
     const notes = await collectReleaseNotes(upgrade)
     result.notes = notes
     result.failed = notes.problem !== null
-    if (notes.text === '') {
-      result.notChecked = notes.problem ? `no release notes found (${notes.problem})` : 'no release notes found'
-    } else if (!isDryRun) {
-      report.printClaudeStarts(upgrade)
-      result.answer = await findAffectedCode(upgrade, notes.text, importLines, projectDir)
-    }
+    if (isDryRun) return result
+
+    const unpacked = await unpackWhenNotesAreMissing(upgrade, notes)
+    result.comparedFiles = unpacked !== null
+    result.manifestChanges = await describeManifestChanges(upgrade.packages)
+    const otherUpgrades = allUpgrades.filter(other => other !== upgrade)
+    const { manifestChanges } = result
+    const prompt = upgradePrompt({ upgrade, otherUpgrades, notes, manifestChanges, importLines, unpacked })
+    report.printClaudeStarts(upgrade)
+    result.answer = await findAffectedCode(prompt, projectDir, unpacked?.root).finally(() => unpacked?.remove())
   } catch (error) {
     result.notChecked = error.message
     result.failed = true
@@ -134,14 +170,71 @@ async function checkUpgrade(upgrade, sourceFiles, projectDir, isDryRun) {
 }
 
 /**
+ * Gets the files of both versions, so that Claude can compare them when nobody wrote down what changed.
+ * @param {Upgrade} upgrade
+ * @param {CollectedNotes} notes
+ */
+async function unpackWhenNotesAreMissing(upgrade, notes) {
+  if (notes.missing.length === 0) return null
+  try {
+    return await unpackBothVersions(upgrade.packages)
+  } catch (error) {
+    const hasSomething = notes.text !== '' || notes.guidesText !== ''
+    if (hasSomething) return null // Claude can still check the other releases
+    const reason = notes.problem ? ` (${notes.problem})` : ''
+    throw new Error(`no release notes found${reason}, and ${error.message}`)
+  }
+}
+
+/**
+ * Checks what only shows when everything is upgraded together. Never throws.
+ * @param {Dependency[]} found  all dependencies, also the ones without a breaking upgrade
+ * @param {Upgrade[]} upgrades
+ * @param {Result[]} results
+ * @param {string} projectDir
+ * @returns {Promise<TogetherResult>}
+ */
+async function checkTogether(found, upgrades, results, projectDir) {
+  /** @type {TogetherResult} */
+  const together = {
+    conflicts: await findConflicts(found),
+    node: neededNodeVersion(found),
+    answer: null,
+    notChecked: null,
+  }
+  const answers = results.flatMap(({ answer }) => answer ?? [])
+  if (upgrades.length === 1 || answers.length === 0) return together // One check alone has already seen everything
+
+  try {
+    report.printProgress('All upgrades together: Claude is checking the code…')
+    const knownPlaces = answers.flatMap(answer => answer.places)
+    const manifestChanges = results.map(result => result.manifestChanges).filter(changes => changes !== '')
+    const prompt = togetherPrompt(upgrades, together, manifestChanges.join('\n\n'), knownPlaces)
+    const answer = await findAffectedCode(prompt, projectDir)
+    together.answer = { ...answer, places: answer.places.filter(place => !knownPlaces.some(isSamePlace(place))) }
+  } catch (error) {
+    together.notChecked = error.message
+  }
+  return together
+}
+
+/** @param {Place} place */
+function isSamePlace({ file, line, symbol }) {
+  return other => other.file === file && other.line === line && other.symbol === symbol
+}
+
+/**
  * A failure matters more than the places that were found: without it there could be more of them.
  * @param {Lookup[]} lookups
  * @param {Result[]} results
+ * @param {TogetherResult | null} together  null when there was nothing to check
  */
-function exitCodeFor(lookups, results) {
-  const isIncomplete = lookups.some(lookup => lookup.failed) || results.some(result => result.failed)
+function exitCodeFor(lookups, results, together) {
+  const isIncomplete =
+    lookups.some(lookup => lookup.failed) || results.some(result => result.failed) || Boolean(together?.notChecked)
   if (isIncomplete) return EXIT_INCOMPLETE
 
-  const hasPlaces = results.some(result => result.answer !== null && result.answer.places.length > 0)
-  return hasPlaces ? EXIT_SOMETHING_TO_CHANGE : EXIT_NOTHING_TO_CHANGE
+  const answers = [...results, together].flatMap(result => result?.answer ?? [])
+  const hasSomethingToChange = answers.some(({ places }) => places.length > 0) || Boolean(together?.conflicts.length)
+  return hasSomethingToChange ? EXIT_SOMETHING_TO_CHANGE : EXIT_NOTHING_TO_CHANGE
 }

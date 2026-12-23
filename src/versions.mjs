@@ -39,6 +39,15 @@ export function isBetween(version, from, to) {
 }
 
 /**
+ * Whether two versions differ only in the patch. A project can describe 5.0.0, and then publish it as 5.0.1.
+ * @param {Version} a
+ * @param {Version} b
+ */
+export function isSameMinor(a, b) {
+  return a[0] === b[0] && a[1] === b[1]
+}
+
+/**
  * Whether going from `current` to `latest` may break code. These upgrades do, by the rules of semantic versioning:
  *   - a new major version:            18.3.1 → 19.0.0
  *   - before 1.0, a new minor:         0.3.1 → 0.4.0
@@ -69,32 +78,4 @@ export function isBreakingUpgrade(current, latest) {
 export function breakingReleases(published, from, to) {
   const releases = published.filter(version => isBetween(version, from, to)).sort(compareVersions)
   return releases.filter((version, index) => isBreakingUpgrade(releases[index - 1] ?? from, version))
-}
-
-// One version inside a range, with the operator in front of it: "^18.2.0", ">= 16", "<19", "1.x".
-const VERSION_IN_RANGE = /(<=?|>=?|[\^~=])?\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-[\w.-]+)?/g
-
-/**
- * The lowest version that a range from package.json allows:
- * "^18.2.0" → 18.2.0, "18.x" → 18.0.0, "^19.0.0 || ^18.1.0" → 18.1.0.
- * Null when the range does not say: "latest", "*", "<19".
- * @param {string} range
- * @returns {Version | null}
- */
-export function lowestAllowedVersion(range) {
-  const isTag = /^(?!v\d)[a-z]/i.test(range.trim()) // "latest", "next-14"
-  if (isTag) return null
-
-  const alternatives = range.split('||').map(lowerBound)
-  const known = alternatives.filter(version => version !== null)
-  return known.sort(compareVersions)[0] ?? null
-}
-
-/** The lower bound of a range without "||": ">=16 <19" → 16.0.0 */
-function lowerBound(range) {
-  for (const [, operator = '', major, minor = '0', patch = '0'] of range.matchAll(VERSION_IN_RANGE)) {
-    const isUpperBound = operator.startsWith('<')
-    if (!isUpperBound) return [major, minor, patch].map(Number)
-  }
-  return null
 }

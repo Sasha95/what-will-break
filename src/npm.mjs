@@ -1,7 +1,7 @@
 // What the npm registry knows about a package.
 
 import { fetchJson } from './http.mjs'
-import { parseVersion } from './versions.mjs'
+import { formatVersion, parseVersion } from './versions.mjs'
 
 /** @typedef {import('./versions.mjs').Version} Version */
 
@@ -14,6 +14,15 @@ const VERSIONS_ONLY = { Accept: 'application/vnd.npm.install-v1+json' }
  */
 export function fetchLatestManifest(packageName) {
   return fetchJson(`${addressOf(packageName)}/latest`)
+}
+
+/**
+ * The package.json of any published version, or null when there is no such version.
+ * @param {string} packageName
+ * @param {Version} version
+ */
+export function fetchManifest(packageName, version) {
+  return fetchJson(`${addressOf(packageName)}/${formatVersion(version)}`)
 }
 
 /**

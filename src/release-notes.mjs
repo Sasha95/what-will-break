@@ -2,11 +2,14 @@
 
 import { changelogNotes } from './changelog.mjs'
 import { githubReleaseNotes } from './github-releases.mjs'
+import { listRepositoryFiles } from './github.mjs'
+import { findMigrationGuides } from './migration-guides.mjs'
 import { fetchPublishedVersions } from './npm.mjs'
-import { breakingReleases, compareVersions, formatVersion } from './versions.mjs'
+import { breakingReleases, compareVersions, formatVersion, isSameMinor } from './versions.mjs'
 
 /** @typedef {import('./versions.mjs').Version} Version */
 /** @typedef {import('./dependencies.mjs').Upgrade} Upgrade */
+/** @typedef {import('./migration-guides.mjs').Guide} Guide */
 
 /**
  * What a project wrote about one release. The text starts with a heading.
@@ -16,22 +19,26 @@ import { breakingReleases, compareVersions, formatVersion } from './versions.mjs
  */
 
 /**
- * The release notes of an upgrade, ready for Claude.
+ * What the authors of the packages wrote about an upgrade, ready for Claude.
  * @typedef {object} CollectedNotes
- * @property {string} text  '' when nothing was found
- * @property {Version[]} versions  the releases that the text covers
- * @property {Version[]} missing  breaking releases without any notes: Claude cannot know what changed in them
- * @property {string | null} problem  the failed download behind the missing notes: "api.github.com answered HTTP 403"
+ * @property {string} text  the release notes, '' when there are none
+ * @property {Version[]} versions  the releases that the release notes cover
+ * @property {string} guidesText  the migration guides, '' when there are none
+ * @property {Guide[]} guides
+ * @property {Version[]} missing  breaking releases without notes and without a guide
+ * @property {string | null} problem  the failed download that made this incomplete: "api.github.com answered HTTP 403"
  */
 
-// Limits in characters. The whole text is about 15,000 tokens, a small part of what Claude can read at once.
-const TEXT_LIMIT = 60_000
-const BREAKING_RELEASES_LIMIT = 45_000 // shared equally by all breaking releases
+// Limits in characters. Both texts together are about 35,000 tokens, a small part of what Claude can read at once.
+const NOTES_LIMIT = 60_000
+const BREAKING_RELEASES_LIMIT = 45_000 // the part of it that all breaking releases share
 const OTHER_RELEASE_LIMIT = 10_000 // for each of the other releases
+const GUIDES_LIMIT = 80_000
 
 /**
- * Collects the notes from GitHub releases and from the changelog. Many projects write the details in only one of the
- * two places (the releases of Vite, for example, just link to its changelog), so the longer text wins.
+ * Collects the release notes and the migration guides. Release notes come from GitHub releases and from the changelog.
+ * Many projects write the details in only one of the two places (the releases of Vite, for example, just link to its
+ * changelog), so the longer text wins.
  * @param {Upgrade} upgrade
  * @returns {Promise<CollectedNotes>}
  */
@@ -39,25 +46,37 @@ export async function collectReleaseNotes(upgrade) {
   const published = await fetchPublishedVersions(upgrade.packages[0].name)
   const breaking = breakingReleases(published, upgrade.from, upgrade.to)
 
-  const sources = await Promise.allSettled([githubReleaseNotes(upgrade, breaking), changelogNotes(upgrade)])
-  const found = sources.map(source => (source.status === 'fulfilled' ? source.value : []))
-  const failed = sources.find(source => source.status === 'rejected')
+  /** @type {string[]} */
+  const problems = []
+  const orElse = fallback => error => {
+    problems.push(error.message)
+    return fallback
+  }
+  const repositoryFiles = upgrade.repository
+    ? await listRepositoryFiles(upgrade.repository).catch(orElse(null)) // null: nobody knows which files there are
+    : []
+  const releases = await githubReleaseNotes(upgrade, breaking).catch(orElse([]))
+  const changelog = await changelogNotes(upgrade, repositoryFiles).catch(orElse([]))
+  const guides = await findMigrationGuides(upgrade, {
+    breaking,
+    published,
+    notes: [...releases, ...changelog],
+    repositoryFiles: repositoryFiles ?? [],
+  }).catch(orElse([]))
 
-  const notes = longestPerVersion(found)
-  const missing = breaking.filter(version => !hasNotesFor(version, notes))
-  const isComplete = notes.length > 0 && missing.length === 0
-  const problem = failed && !isComplete ? failed.reason.message : null
-  return { ...fitIntoPrompt(notes, breaking), missing, problem }
-}
-
-/**
- * Whether there are notes for a breaking release. Another patch of the same version counts too: a project can describe
- * 5.0.0, and then publish it as 5.0.1.
- * @param {Version} release
- * @param {ReleaseNote[]} notes
- */
-function hasNotesFor(release, notes) {
-  return notes.some(({ version }) => version[0] === release[0] && version[1] === release[1])
+  const notes = longestPerVersion([releases, changelog])
+  const isDescribed = release =>
+    notes.some(({ version }) => isSameMinor(version, release)) ||
+    guides.some(guide => guide.release === release && guide.text !== null)
+  const missing = breaking.filter(release => !isDescribed(release))
+  const isComplete = notes.length > 0 && missing.length === 0 && repositoryFiles !== null
+  return {
+    ...fitIntoPrompt(notes, breaking),
+    guidesText: joinGuides(guides),
+    guides,
+    missing,
+    problem: isComplete ? null : (problems[0] ?? null),
+  }
 }
 
 /**
@@ -104,18 +123,16 @@ export function fitIntoPrompt(notes, breaking) {
   const isBreaking = note => breaking.some(version => compareVersions(version, note.version) === 0)
   const isPatch = note => note.version[2] > 0
 
-  const sorted = [...notes].sort(oldestFirst)
-  const breakingNotes = sorted.filter(isBreaking)
-  const share = Math.floor(BREAKING_RELEASES_LIMIT / breakingNotes.length)
+  const sorted = notes.map(note => ({ ...note, text: withoutGithubLinks(note.text) })).sort(oldestFirst)
   const otherNotes = sorted.filter(note => !isBreaking(note)).map(note => shorten(note, OTHER_RELEASE_LIMIT))
   const mostImportantFirst = [
-    ...breakingNotes.map(note => shorten(note, share)),
+    ...shortenTogether(sorted.filter(isBreaking), BREAKING_RELEASES_LIMIT),
     ...otherNotes.filter(note => !isPatch(note)),
     ...otherNotes.filter(isPatch),
   ]
 
   const kept = []
-  let room = TEXT_LIMIT
+  let room = NOTES_LIMIT
   for (const note of mostImportantFirst) {
     if (note.text.length > room) continue // A shorter one may still fit
     kept.push(note)
@@ -126,14 +143,49 @@ export function fitIntoPrompt(notes, breaking) {
   return { text: kept.map(note => note.text).join('\n\n'), versions: kept.map(note => note.version) }
 }
 
-/** Takes the ballast out of a note, and cuts it at the end of a line when it is still too long */
-function shorten({ version, text: original }, limit) {
-  const text = withoutGithubLinks(original)
-  if (text.length <= limit) return { version, text }
+/** @param {Guide[]} guides */
+function joinGuides(guides) {
+  const readable = guides.flatMap(({ release, address, text }) =>
+    text === null ? [] : { text: `# Migration guide for ${formatVersion(release)}, from ${address}\n\n${text}` },
+  )
+  return shortenTogether(readable, GUIDES_LIMIT)
+    .map(guide => guide.text)
+    .join('\n\n')
+}
 
-  const lastLineEnd = text.lastIndexOf('\n', limit)
-  const beginning = text.slice(0, lastLineEnd > 0 ? lastLineEnd : limit)
-  return { version, text: `${beginning}\n\n(The rest of these notes was left out.)` }
+/**
+ * Shortens texts until all of them fit into the room. Short ones stay as they are, and the long ones share the rest
+ * equally, so none is lost completely.
+ * @template {{ text: string }} Item
+ * @param {Item[]} items
+ * @param {number} room
+ * @returns {Item[]}
+ */
+function shortenTogether(items, room) {
+  const lengths = items.map(({ text }) => text.length).sort((a, b) => a - b)
+  let limit = room
+  let left = room
+  for (const [index, length] of lengths.entries()) {
+    limit = Math.floor(left / (lengths.length - index)) // what each of the remaining texts may take
+    if (length > limit) break
+    left -= length
+  }
+  return items.map(item => shorten(item, limit))
+}
+
+/**
+ * Cuts a text at the end of a line when it is too long.
+ * @template {{ text: string }} Item
+ * @param {Item} item
+ * @param {number} limit
+ * @returns {Item}
+ */
+function shorten(item, limit) {
+  if (item.text.length <= limit) return item
+
+  const lastLineEnd = item.text.lastIndexOf('\n', limit)
+  const beginning = item.text.slice(0, lastLineEnd > 0 ? lastLineEnd : limit)
+  return { ...item, text: `${beginning}\n\n(The rest of this text was left out.)` }
 }
 
 /**

@@ -2,14 +2,25 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { access } from 'node:fs/promises'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { main } from '../src/main.mjs'
-import { claudeAnswer, createFolder, installFakeClaude, mockDownloads, published } from './helpers.mjs'
+import {
+  claudeAnswer,
+  createFolder,
+  createPackage,
+  fileList,
+  installFakeClaude,
+  mockDownloads,
+  published,
+} from './helpers.mjs'
 
 const latestOf = name => `https://registry.npmjs.org/${name}/latest`
 const versionsOf = name => `https://registry.npmjs.org/${name}`
 const RELEASES = 'https://api.github.com/repos/react/react/releases?per_page=100&page=1'
+const FILES = 'https://api.github.com/repos/react/react/git/trees/HEAD?recursive=1'
+const IN_REPOSITORY = 'https://raw.githubusercontent.com/react/react/HEAD'
 
 /** A project with one breaking upgrade (react and react-dom) and one package that is up to date (vite) */
 const PROJECT = {
@@ -35,6 +46,24 @@ const FOUND_PLACE = {
   symbol: 'ReactDOM.render',
   change: 'ReactDOM.render was removed in React 19.',
   fix: "import { createRoot } from 'react-dom/client'\ncreateRoot(root).render(<App />)",
+}
+
+/** A second package with a breaking upgrade, without a repository, so nobody can know what changed */
+const HOME_MADE = {
+  [latestOf('home-made')]: { version: '2.0.0', dist: { tarball: 'https://registry.npmjs.org/home-made-2.tgz' } },
+  [versionsOf('home-made')]: published('1.0.0', '2.0.0'),
+}
+const HOME_MADE_FILES = {
+  'https://registry.npmjs.org/home-made/1.0.0': {
+    version: '1.0.0',
+    dist: { tarball: 'https://registry.npmjs.org/home-made-1.tgz' },
+  },
+  'https://registry.npmjs.org/home-made-1.tgz': createPackage({ 'package/index.js': 'exports.render = 1' }),
+  'https://registry.npmjs.org/home-made-2.tgz': createPackage({ 'package/package.json': '{}' }),
+}
+const TWO_UPGRADES = {
+  files: { ...PROJECT, 'package.json': { dependencies: { 'home-made': '^1.0.0', 'react-dom': '^18.2.0' } } },
+  downloads: { ...DOWNLOADS, ...HOME_MADE, ...HOME_MADE_FILES },
 }
 
 /**
@@ -101,14 +130,22 @@ test('exits with 0 when there is no breaking upgrade', async t => {
 })
 
 test('a dry run shows what was found and does not start Claude', async t => {
-  const readCall = await installFakeClaude(t, { stdout: claudeAnswer([FOUND_PLACE]) })
-  const { exitCode, stdout } = await run(t, ['--dry-run', 'react-dom'])
+  const readCalls = await installFakeClaude(t, { stdout: claudeAnswer([FOUND_PLACE]) })
+  const withGuide = {
+    ...DOWNLOADS,
+    [FILES]: fileList('docs/migrate-to-19.md'),
+    [`${IN_REPOSITORY}/docs/migrate-to-19.md`]: '# Migrate to React 19',
+  }
+  const { exitCode, stdout } = await run(t, ['--dry-run', 'react-dom'], { downloads: withGuide })
   assert.equal(
     stdout,
-    '\nreact-dom 18.2.0 → 19.1.0\n  Found the release notes of 2 versions and 1 line with an import.\n',
+    `
+react-dom 18.2.0 → 19.1.0
+  Found the release notes of 2 versions, 1 migration guide and 1 line with an import.
+`,
   )
   assert.equal(exitCode, 0)
-  await assert.rejects(readCall(), { code: 'ENOENT' })
+  assert.deepEqual(await readCalls(), [])
 })
 
 test('a failure of Claude is not a clean result', async t => {
@@ -132,17 +169,21 @@ test('a failure of npm is not a clean result', async t => {
 })
 
 test('a failure of GitHub is not a clean result', async t => {
-  const readCall = await installFakeClaude(t, { stdout: claudeAnswer([]) })
+  const readCalls = await installFakeClaude(t, { stdout: claudeAnswer([]) })
   const { exitCode, stdout } = await run(t, [], { downloads: { ...DOWNLOADS, [RELEASES]: 500 } })
   assert.match(stdout, /Not checked: no release notes found \(api\.github\.com answered HTTP 500\)/)
   assert.equal(exitCode, 2)
-  await assert.rejects(readCall(), { code: 'ENOENT' })
+  assert.deepEqual(await readCalls(), [])
 })
 
 test('warns when a breaking release has no notes', async t => {
   await installFakeClaude(t, { stdout: claudeAnswer([]) })
-  const changelog = 'https://raw.githubusercontent.com/react/react/HEAD/CHANGELOG.md'
-  const withoutNotes = { ...DOWNLOADS, [RELEASES]: 500, [changelog]: '## 19.1.0\n- New\n## 18.3.0\n- Newer' }
+  const withoutNotes = {
+    ...DOWNLOADS,
+    [RELEASES]: 500,
+    [FILES]: fileList('CHANGELOG.md'),
+    [`${IN_REPOSITORY}/CHANGELOG.md`]: '## 19.1.0\n- New\n## 18.3.0\n- Newer',
+  }
 
   const incomplete = await run(t, [], { downloads: withoutNotes })
   assert.match(
@@ -156,19 +197,108 @@ test('warns when a breaking release has no notes', async t => {
   assert.equal(neverWritten.exitCode, 0)
 })
 
-test('one package without release notes does not stop the others', async t => {
-  await installFakeClaude(t, { stdout: claudeAnswer([FOUND_PLACE]) })
-  const files = { ...PROJECT, 'package.json': { dependencies: { 'home-made': '^1.0.0', 'react-dom': '^18.2.0' } } }
-  const downloads = {
-    ...DOWNLOADS,
-    [latestOf('home-made')]: { version: '2.0.0' },
-    [versionsOf('home-made')]: published('1.0.0', '2.0.0'),
-  }
-  const { exitCode, stdout } = await run(t, [], { files, downloads })
-  assert.match(stdout, /home-made 1\.0\.0 → 2\.0\.0\n {2}Not checked: no release notes found\n/)
+test('compares the files of both versions when nobody wrote down what changed', async t => {
+  const readCalls = await installFakeClaude(t, { stdout: claudeAnswer([]) })
+  const { exitCode, stdout } = await run(t, ['home-made'], TWO_UPGRADES)
+  assert.equal(
+    stdout,
+    `
+home-made 1.0.0 → 2.0.0
+  Nothing to change (checked against the files of both versions).
+
+  Careful: no release notes were found for 2.0.0, so Claude compared the files of both versions.
+
+0 places to change.
+`,
+  )
+  assert.equal(exitCode, 0)
+
+  const [{ prompt, args }] = await readCalls()
+  const unpacked = args[args.indexOf('--add-dir') + 1]
+  assert.ok(prompt.includes(`- home-made: now ${unpacked}/1/current, after the upgrade ${unpacked}/1/latest`))
+  await assert.rejects(access(unpacked), { code: 'ENOENT' }) // Nothing is left behind
+})
+
+test('one package without notes and files does not stop the others', async t => {
+  await installFakeClaude(t, { stdout: claudeAnswer([FOUND_PLACE]) }, { stdout: claudeAnswer([]) })
+  const { files } = TWO_UPGRADES
+  const { exitCode, stdout } = await run(t, [], { files, downloads: { ...DOWNLOADS, ...HOME_MADE } })
+  assert.match(
+    stdout,
+    /home-made 1\.0\.0 → 2\.0\.0\n {2}Not checked: no release notes found, and npm does not have the files of both/,
+  )
   assert.match(stdout, /src\/main\.jsx:3 {2}ReactDOM\.render/)
   assert.match(stdout, /\n1 place to change\.\nNot checked: home-made 1\.0\.0 → 2\.0\.0\.\n$/)
+  assert.equal(exitCode, 2)
+})
+
+test('looks at all upgrades together at the end', async t => {
+  const dockerfile = { file: 'Dockerfile', line: 1, symbol: 'node:18', change: 'Too old.', fix: 'FROM node:22' }
+  const readCalls = await installFakeClaude(
+    t,
+    { stdout: claudeAnswer([FOUND_PLACE]) },
+    { stdout: claudeAnswer([FOUND_PLACE, dockerfile], ['Upgrade both at once.']) },
+  )
+  const files = { ...TWO_UPGRADES.files, Dockerfile: 'FROM node:18' }
+  const { exitCode, stdout } = await run(t, [], { ...TWO_UPGRADES, files })
+  assert.ok(
+    stdout.endsWith(`
+All upgrades together
+
+  1 more place to change:
+
+  Dockerfile:1  node:18
+    Too old.
+    Fix: FROM node:22
+
+  Also:
+  - Upgrade both at once.
+
+3 places to change.
+`),
+    stdout,
+  )
   assert.equal(exitCode, 1)
+
+  const calls = await readCalls()
+  assert.equal(calls.length, 3)
+  assert.match(calls[2].prompt, /<known_places>\nsrc\/main\.jsx:3 ReactDOM\.render\n/)
+})
+
+test('a failure of the last check is not a clean result', async t => {
+  const failure = { stdout: { is_error: true, result: 'Usage limit reached' }, exitCode: 1 }
+  await installFakeClaude(t, { stdout: claudeAnswer([]) }, failure)
+  const { exitCode, stdout } = await run(t, [], TWO_UPGRADES)
+  assert.match(stdout, /All upgrades together\n {2}Not checked by Claude: Claude Code failed: Usage limit reached\n/)
+  assert.equal(exitCode, 2)
+})
+
+test('says when the new versions do not fit together, even without a place to change', async t => {
+  await installFakeClaude(t, { stdout: claudeAnswer([]) })
+  const plugin = { version: '7.2.0', peerDependencies: { react: '^18.0.0' }, engines: { node: '^20.19.0 || >=22' } }
+  const { exitCode, stdout } = await run(t, [], { downloads: { ...DOWNLOADS, [latestOf('vite')]: plugin } })
+  assert.ok(
+    stdout.endsWith(`
+All upgrades together
+  The new versions need Node 20.19.0 or newer (vite 7.2.0).
+
+  react 19.1.0 does not fit to the others:
+  - vite 7.2.0 needs ^18.0.0
+    The newest version that fits is 18.2.0.
+
+0 places to change.
+Cannot be upgraded to the latest version yet: react.
+`),
+    stdout,
+  )
+  assert.equal(exitCode, 1)
+})
+
+test('names a migration guide that could not be read', async t => {
+  await installFakeClaude(t, { stdout: claudeAnswer([]) })
+  const note = { tag_name: 'v19.0.0', body: 'See the [Upgrade Guide](https://react.dev/upgrade-guide).' }
+  const { stdout } = await run(t, [], { downloads: { ...DOWNLOADS, [RELEASES]: [note] } })
+  assert.match(stdout, /Careful: this page about 19\.0\.0 could not be read: https:\/\/react\.dev\/upgrade-guide\n/)
 })
 
 test('mentions places that Claude made up, without showing them', async t => {

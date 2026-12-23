@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { githubReleaseNotes, githubRepository, parseTag } from '../src/github-releases.mjs'
+import { githubReleaseNotes, parseTag } from '../src/github-releases.mjs'
 import { formatVersion } from '../src/versions.mjs'
 import { createUpgrade, mockDownloads, setVariable, v } from './helpers.mjs'
 
@@ -22,17 +22,6 @@ async function versionsWithNotes(upgrade, breaking) {
   const notes = await githubReleaseNotes(upgrade, breaking.map(v))
   return notes.map(note => formatVersion(note.version))
 }
-
-test('understands how npm packages name their GitHub repository', () => {
-  assert.equal(githubRepository('git+https://github.com/react/react.git'), 'react/react')
-  assert.equal(githubRepository('git@github.com:user/socket.io.git'), 'user/socket.io')
-  assert.equal(githubRepository('https://github.com/user/repo/tree/main/packages/x'), 'user/repo')
-  assert.equal(githubRepository('github:user/repo'), 'user/repo')
-  assert.equal(githubRepository('user/repo'), 'user/repo')
-  assert.equal(githubRepository({ url: 'https://github.com/user/repo' }), 'user/repo')
-  assert.equal(githubRepository({ url: 'https://gitlab.com/user/repo' }), null)
-  assert.equal(githubRepository(undefined), null)
-})
 
 test('takes release tags apart', () => {
   assert.deepEqual(parseTag('v19.0.0'), { packageName: '', version: [19, 0, 0] })
