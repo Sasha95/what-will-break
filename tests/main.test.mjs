@@ -254,7 +254,7 @@ All upgrades together
   Also:
   - Upgrade both at once.
 
-3 places to change.
+2 places to change.
 `),
     stdout,
   )

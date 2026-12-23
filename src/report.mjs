@@ -135,9 +135,10 @@ export function printTogether({ conflicts, node, answer, notChecked }) {
  * @param {TogetherResult} together
  */
 export function printSummary(results, together) {
-  const placeCount = [...results, together].reduce((sum, { answer }) => sum + (answer?.places.length ?? 0), 0)
+  const places = [...results, together].flatMap(({ answer }) => answer?.places ?? [])
+  const differentPlaces = new Set(places.map(({ file, line }) => `${file}:${line}`)) // Two upgrades can affect one line
   const conflicts = together.conflicts.map(({ dependency }) => dependency.name)
-  print(`\n${count(placeCount, 'place')} to change.`)
+  print(`\n${count(differentPlaces.size, 'place')} to change.`)
   if (conflicts.length > 0) print(`Cannot be upgraded to the latest version yet: ${conflicts.join(', ')}.`)
 
   const notChecked = results.filter(result => result.notChecked).map(result => describeUpgrade(result.upgrade))
