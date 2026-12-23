@@ -3,34 +3,33 @@
 Find the code that breaks when you upgrade your npm dependencies, before you upgrade them.
 
 ```
-$ whatbreaks
-Looking up 4 packages on npm…
-1 breaking upgrade: react 18.2.0 → 19.3.1, react-dom 18.2.0 → 19.3.1
-react 18.2.0 → 19.3.1, react-dom 18.2.0 → 19.3.1: Claude is checking the code against 35 GitHub releases…
+$ whatbreaks react react-dom react-router-dom marked superagent history
+Looking up 6 packages on npm…
+5 breaking upgrades: react 16.3.0 → 19.3.1, react-dom 16.3.0 → 19.3.1; react-router-dom 4.1.2 → 7.18.8; marked 0.3.6 → 18.4.4; …
 
-react 18.2.0 → 19.3.1, react-dom 18.2.0 → 19.3.1
-  7 places to change (checked against 35 GitHub releases):
+marked 0.3.6 → 18.4.4
+  2 places to change (checked against the release notes of 195 versions):
 
-  src/App.jsx:17  defaultProps (function component)
-    React 19 ignores `defaultProps` on function components, so `title` is undefined and the button shows ": 0" instead of "Clicks: 0".
-    Fix: Use an ES6 default parameter, `export default function App({ title = 'Clicks' })`, and delete `App.defaultProps`.
+  src/components/Article/index.js:6  default import `marked`
+    marked 4.0.0 removed the default export, so `import marked from 'marked'` gives `undefined` (or fails to resolve under ESM).
+    Fix: import { marked } from 'marked';
 
-  src/Legacy.jsx:11  string ref (ref="field")
-    React 19 removed string refs, so `ref="field"` no longer attaches and React reports an error.
-    Fix: Use `ref={this.inputRef}` with `this.inputRef = React.createRef()`, or a ref callback.
-
-  src/main.jsx:5  ReactDOM.render
-    `ReactDOM.render` was removed in React 19, so the app's entry point throws (render is not a function) and nothing mounts.
-    Fix: import { createRoot } from 'react-dom/client'; createRoot(document.getElementById('root')).render(<App />)
-
-  …
+  src/components/Article/index.js:38  marked(body, { sanitize: true })
+    The `sanitize` option was deprecated in 0.7.0 and removed in 8.0.0, so it is silently ignored and raw HTML in article bodies goes straight into `dangerouslySetInnerHTML` (line 60), which is an XSS hole.
+    Fix: Sanitize the output with DOMPurify instead: `const markup = { __html: DOMPurify.sanitize(marked.parse(this.props.article.body)) };` (add `import DOMPurify from 'dompurify'`).
 
   Also:
-  - React 19 requires the new JSX transform (automatic runtime). No Babel, Vite or other build config is in the repo, so make sure your toolchain uses `runtime: 'automatic'`.
-  - Since 19.1, `React.act` exists only in development builds. Run tests with NODE_ENV other than 'production'.
+  - Runtime: marked 16+ needs Node >= 20, so dev/build machines and CI must run Node 20 or newer.
+  …
 
-7 places to change.
+superagent 3.8.2 → 10.4.2
+  Nothing to change (checked against the release notes of 61 versions).
+  …
+
+17 places to change.
 ```
+
+This is a real run, shortened, in a [public example app](https://github.com/gothinkster/react-redux-realworld-example-app) with old dependencies.
 
 ## How it works
 
@@ -61,9 +60,9 @@ whatbreaks react next   # only these
 whatbreaks --dry-run    # list the upgrades and the release notes found, without running Claude
 ```
 
-Up to three upgrades are checked at once. Two environment variables can help:
+Up to three upgrades are checked at once, and a run with five took about a minute. Two environment variables can help:
 
-- `GITHUB_TOKEN` raises the GitHub API limit from 60 to 5,000 requests an hour: `GITHUB_TOKEN=$(gh auth token) whatbreaks`.
+- `GITHUB_TOKEN` raises the GitHub API limit from 60 to 5,000 requests an hour: `GITHUB_TOKEN=$(gh auth token) whatbreaks`. A project with many upgrades needs it.
 - `ANTHROPIC_MODEL` picks the model Claude Code uses: `ANTHROPIC_MODEL=sonnet whatbreaks`.
 
 The exit code tells scripts what came out:
@@ -90,6 +89,7 @@ The exit code tells scripts what came out:
 - It always checks the upgrade to the `latest` dist-tag.
 - In a monorepo, run it in each package folder.
 - Migration guides that live only on a website aren't fetched; Claude may use what it knows about them.
+- Release notes come from the repository that the latest version names. When a project has moved to another one, the notes of older versions can be missing, and the report names those versions.
 - Claude can miss a place or flag one that is fine. Use the report as a checklist for the upgrade, not as proof.
 
 ## Code
