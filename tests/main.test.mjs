@@ -38,7 +38,7 @@ const FOUND_PLACE = {
 }
 
 /**
- * Runs whatbreaks in a new project.
+ * Runs what-will-break in a new project.
  * @param {import('node:test').TestContext} t
  * @param {string[]} args
  * @param {{ files?: Record<string, string | object>, downloads?: Record<string, any> }} [scenario]
@@ -193,16 +193,16 @@ test('text from outside cannot control the terminal', async t => {
 
 test('explains wrong usage', async t => {
   const unknownOption = await run(t, ['--dryrun'])
-  assert.match(unknownOption.stderr, /^whatbreaks: Unknown option '--dryrun'/)
-  assert.match(unknownOption.stderr, /Usage: whatbreaks/)
+  assert.match(unknownOption.stderr, /^what-will-break: Unknown option '--dryrun'/)
+  assert.match(unknownOption.stderr, /Usage: what-will-break/)
   assert.equal(unknownOption.exitCode, 2)
 
   const unknownPackage = await run(t, ['vue'])
-  assert.equal(unknownPackage.stderr, 'whatbreaks: not in package.json: vue\n')
+  assert.equal(unknownPackage.stderr, 'what-will-break: not in package.json: vue\n')
   assert.equal(unknownPackage.exitCode, 2)
 })
 
 test('the command starts and shows its help', () => {
-  const command = fileURLToPath(new URL('../whatbreaks.mjs', import.meta.url))
-  assert.match(execFileSync(process.execPath, [command, '--help'], { encoding: 'utf8' }), /^Usage: whatbreaks/)
+  const command = fileURLToPath(new URL('../what-will-break.mjs', import.meta.url))
+  assert.match(execFileSync(process.execPath, [command, '--help'], { encoding: 'utf8' }), /^Usage: what-will-break/)
 })

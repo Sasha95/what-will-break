@@ -1,9 +1,9 @@
-# whatbreaks
+# what-will-break
 
 Find the code that breaks when you upgrade your npm dependencies, before you upgrade them.
 
 ```
-$ whatbreaks react react-dom react-router-dom marked superagent history
+$ what-will-break react react-dom react-router-dom marked superagent history
 Looking up 6 packages on npm…
 5 breaking upgrades: react 16.3.0 → 19.3.1, react-dom 16.3.0 → 19.3.1; react-router-dom 4.1.2 → 7.18.8; marked 0.3.6 → 18.4.4; …
 
@@ -35,13 +35,13 @@ This is a real run, shortened, in a [public example app](https://github.com/goth
 
 1. **It finds the breaking upgrades.** It reads `package.json` and asks npm for the latest version of every dependency. An upgrade is breaking when the major version changes, or the minor version of a 0.x package. The current version comes from `node_modules`, or from the lowest version the range allows when nothing is installed.
 2. **It collects what changed.** The release notes in between come from GitHub releases and from `CHANGELOG.md`; where both describe a version, the longer text wins. Monorepo tags like `react-dom@19.0.0` work too. When the notes are long, the first release of every new major version gets its place first, because it lists the breaking changes.
-3. **Claude finds the affected code.** whatbreaks runs Claude Code (`claude -p`) in your project, and lets it only read files. Claude lists the breaking changes in the notes, searches the code and config for each one (starting from the lines that import the package) and reads what it finds. Packages released together, like react and react-dom, share one run.
+3. **Claude finds the affected code.** what-will-break runs Claude Code (`claude -p`) in your project, and lets it only read files. Claude lists the breaking changes in the notes, searches the code and config for each one (starting from the lines that import the package) and reads what it finds. Packages released together, like react and react-dom, share one run.
 4. **It prints the places to change,** each with a fix. Places that don't exist in your project are left out. Breaking releases without any notes are named, because Claude can't know what changed in them.
 
 ## Requirements
 
-- Node 20 or newer. whatbreaks has no dependencies.
-- [Claude Code](https://code.claude.com), signed in: run `claude`, then `/login`. whatbreaks uses the same account as your Claude Code, so it runs on your Claude subscription.
+- Node 20 or newer. what-will-break has no dependencies.
+- [Claude Code](https://code.claude.com), signed in: run `claude`, then `/login`. what-will-break uses the same account as your Claude Code, so it runs on your Claude subscription.
 - macOS or Linux. It has not been tried on Windows.
 
 ## Usage
@@ -49,21 +49,21 @@ This is a real run, shortened, in a [public example app](https://github.com/goth
 Run it in your project folder:
 
 ```bash
-node /path/to/whatbreaks/whatbreaks.mjs
+node /path/to/what-will-break/what-will-break.mjs
 ```
 
-To get a `whatbreaks` command, run `npm link` in this folder once. Then:
+To get a `what-will-break` command, run `npm link` in this folder once. Then:
 
 ```bash
-whatbreaks              # every dependency with a breaking upgrade
-whatbreaks react next   # only these
-whatbreaks --dry-run    # list the upgrades and the release notes found, without running Claude
+what-will-break              # every dependency with a breaking upgrade
+what-will-break react next   # only these
+what-will-break --dry-run    # list the upgrades and the release notes found, without running Claude
 ```
 
 Up to three upgrades are checked at once, and a run with five took about a minute. Two environment variables can help:
 
-- `GITHUB_TOKEN` raises the GitHub API limit from 60 to 5,000 requests an hour: `GITHUB_TOKEN=$(gh auth token) whatbreaks`. A project with many upgrades needs it.
-- `ANTHROPIC_MODEL` picks the model Claude Code uses: `ANTHROPIC_MODEL=sonnet whatbreaks`.
+- `GITHUB_TOKEN` raises the GitHub API limit from 60 to 5,000 requests an hour: `GITHUB_TOKEN=$(gh auth token) what-will-break`. A project with many upgrades needs it.
+- `ANTHROPIC_MODEL` picks the model Claude Code uses: `ANTHROPIC_MODEL=sonnet what-will-break`.
 
 The exit code tells scripts what came out:
 
@@ -75,7 +75,7 @@ The exit code tells scripts what came out:
 
 ## Safety
 
-- whatbreaks changes nothing in your project.
+- what-will-break changes nothing in your project.
 - Release notes are written by third parties. Claude gets them marked as data, and it can't do anything but read: its only tools are Read, Grep and Glob. Files outside the project are refused, unless your own Claude Code settings allow them.
 - Hooks, plugins, MCP servers, `CLAUDE.md` and the project's own Claude settings are ignored, so a project you don't know can't use them to run a command or to send your data to another server.
 - `GITHUB_TOKEN` goes to GitHub only, not to Claude Code.
@@ -98,7 +98,7 @@ Start with `src/main.mjs`: it goes through the steps above one by one.
 
 | File | What it does |
 | --- | --- |
-| `whatbreaks.mjs` | The command line entry point |
+| `what-will-break.mjs` | The command line entry point |
 | `src/main.mjs` | The whole run, and the exit code |
 | `src/dependencies.mjs` | Step 1: the dependencies with a breaking upgrade |
 | `src/npm.mjs` | What the npm registry knows about a package |

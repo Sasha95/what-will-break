@@ -160,7 +160,7 @@ function toReleases(answers) {
  */
 async function askGithub(path) {
   const token = process.env.GITHUB_TOKEN
-  const headers = { 'User-Agent': 'whatbreaks', Accept: 'application/vnd.github+json' }
+  const headers = { 'User-Agent': 'what-will-break', Accept: 'application/vnd.github+json' }
   if (token) headers.Authorization = `Bearer ${token}`
   try {
     return await fetchJson(`https://api.github.com/repos/${path}`, headers)

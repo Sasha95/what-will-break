@@ -15,7 +15,7 @@ import { parseVersion } from '../src/versions.mjs'
  * @returns {Promise<string>} the path of the folder
  */
 export async function createFolder(t, files) {
-  const folder = await realpath(await mkdtemp(join(tmpdir(), 'whatbreaks-')))
+  const folder = await realpath(await mkdtemp(join(tmpdir(), 'what-will-break-')))
   t.after(() => rm(folder, { recursive: true }))
   for (const [path, content] of Object.entries(files)) {
     const text = typeof content === 'string' ? content : JSON.stringify(content)

@@ -1,13 +1,13 @@
 {
-  "name": "whatbreaks",
+  "name": "what-will-break",
   "version": "0.1.0",
   "description": "Find the code that breaks when you upgrade your npm dependencies, before you upgrade them.",
   "type": "module",
   "bin": {
-    "whatbreaks": "whatbreaks.mjs"
+    "what-will-break": "what-will-break.mjs"
   },
   "files": [
-    "whatbreaks.mjs",
+    "what-will-break.mjs",
     "src"
   ],
   "engines": {

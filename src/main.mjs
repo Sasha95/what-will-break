@@ -28,7 +28,7 @@ import { findImportLines, readSourceFiles } from './source-code.mjs'
  * @property {boolean} failed  true when a download or Claude failed, so there may be more to find
  */
 
-const USAGE = `Usage: whatbreaks [package...] [--dry-run]
+const USAGE = `Usage: what-will-break [package...] [--dry-run]
 
 Run it in your project folder. It checks every dependency in package.json (or the ones you name) whose latest
 version is a breaking upgrade, and prints the lines that have to change.
@@ -59,7 +59,7 @@ export async function main(args, projectDir) {
     }
     return await checkProject(projectDir, packageNames, isDryRun)
   } catch (error) {
-    report.printProgress(`whatbreaks: ${error.message}`)
+    report.printProgress(`what-will-break: ${error.message}`)
     return EXIT_INCOMPLETE
   }
 }

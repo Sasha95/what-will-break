@@ -23,7 +23,7 @@ import { compareVersions, isBreakingUpgrade, lowestAllowedVersion, parseVersion 
  * @typedef {object} Lookup
  * @property {string} name
  * @property {Dependency} [found]
- * @property {string} [skipped]  why whatbreaks cannot handle this dependency
+ * @property {string} [skipped]  why what-will-break cannot handle this dependency
  * @property {string} [failed]  why npm did not answer; trying again may help
  */
 
@@ -58,7 +58,7 @@ async function readPackageJson(projectDir) {
   try {
     text = await readFile(join(projectDir, 'package.json'), 'utf8')
   } catch {
-    throw new Error('no package.json here: run whatbreaks in your project folder')
+    throw new Error('no package.json here: run what-will-break in your project folder')
   }
   try {
     return JSON.parse(text)
