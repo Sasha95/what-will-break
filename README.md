@@ -34,9 +34,14 @@ This is a real run, shortened, in a [public example app](https://github.com/goth
 ## How it works
 
 1. **It finds the breaking upgrades.** It reads `package.json` and asks npm for the latest version of every dependency. An upgrade is breaking when the major version changes, or the minor version of a 0.x package. The current version comes from `node_modules`, or from the lowest version the range allows when nothing is installed.
-2. **It collects what changed.** The release notes in between come from GitHub releases and from `CHANGELOG.md`; where both describe a version, the longer text wins. Monorepo tags like `react-dom@19.0.0` work too. When the notes are long, the first release of every new major version gets its place first, because it lists the breaking changes.
-3. **Claude finds the affected code.** what-will-break runs Claude Code (`claude -p`) in your project, and lets it only read files. Claude lists the breaking changes in the notes, searches the code and config for each one (starting from the lines that import the package) and reads what it finds. Packages released together, like react and react-dom, share one run.
-4. **It prints the places to change,** each with a fix. Places that don't exist in your project are left out. Breaking releases without any notes are named, because Claude can't know what changed in them.
+2. **It collects what changed.**
+   - The release notes in between, from GitHub releases and from the changelog. Where both describe a version, the longer text wins. When the notes are long, the first release of every new major version gets its place first, because it lists the breaking changes.
+   - The migration guide of every breaking release: a file in the package's repository, or else the page that the release notes link to.
+   - The differences between the two `package.json` files: how the package can be loaded, and what it needs.
+   - The files of both versions, when nobody wrote down what changed in a breaking release.
+3. **Claude finds the affected code.** what-will-break runs Claude Code (`claude -p`) in your project, and lets it only read files. Claude lists the breaking changes, searches the code and config for each one (starting from the lines that import the package) and reads what it finds. It knows which other packages are upgraded at the same time. Packages that belong together, like react, react-dom and @types/react, share one run.
+4. **It looks at all upgrades together.** npm's data shows which new versions don't fit together yet and which Node version they need. Then one last run of Claude looks for what no single check can see, like a database in `docker-compose.yml` that is too old for the new client.
+5. **It prints the places to change,** each with a fix. Places that don't exist in your project are left out. Breaking releases without any notes are named, and so are guides that could not be read.
 
 ## Requirements
 
@@ -57,10 +62,10 @@ To get a `what-will-break` command, run `npm link` in this folder once. Then:
 ```bash
 what-will-break              # every dependency with a breaking upgrade
 what-will-break react next   # only these
-what-will-break --dry-run    # list the upgrades and the release notes found, without running Claude
+what-will-break --dry-run    # list the upgrades and what is known about them, without running Claude
 ```
 
-Up to three upgrades are checked at once, and a run with five took about a minute. Two environment variables can help:
+Every upgrade is one run of Claude, and all of them together one more. Three run at once: a project with 27 upgrades took six minutes. Two environment variables can help:
 
 - `GITHUB_TOKEN` raises the GitHub API limit from 60 to 5,000 requests an hour: `GITHUB_TOKEN=$(gh auth token) what-will-break`. A project with many upgrades needs it.
 - `ANTHROPIC_MODEL` picks the model Claude Code uses: `ANTHROPIC_MODEL=sonnet what-will-break`.
@@ -76,11 +81,13 @@ The exit code tells scripts what came out:
 ## Safety
 
 - what-will-break changes nothing in your project.
-- Release notes are written by third parties. Claude gets them marked as data, and it can't do anything but read: its only tools are Read, Grep and Glob. Files outside the project are refused, unless your own Claude Code settings allow them.
+- Release notes and guides are written by third parties. Claude gets them marked as data, and it can't do anything but read: its only tools are Read, Grep and Glob. Files outside the project are refused, unless your own Claude Code settings allow them.
+- Of the pages that release notes link to, only public ones (`https`, no addresses in your own network) are opened, one per breaking release.
+- When what-will-break compares the files of two versions, it unpacks them into a temporary folder that Claude may read, and deletes it afterwards. Nothing in a package is ever run.
 - Hooks, plugins, MCP servers, `CLAUDE.md` and the project's own Claude settings are ignored, so a project you don't know can't use them to run a command or to send your data to another server.
 - `GITHUB_TOKEN` goes to GitHub only, not to Claude Code.
 - Control characters are removed from the report, so text from outside can't change what your terminal shows.
-- Package names go to npm, jsDelivr and GitHub. The release notes and the code Claude reads go to Anthropic through Claude Code.
+- Package names go to npm, jsDelivr and GitHub. The texts about the upgrades and the code Claude reads go to Anthropic through Claude Code.
 
 ## Limitations
 
@@ -88,7 +95,7 @@ The exit code tells scripts what came out:
 - It checks `dependencies`, `devDependencies` and `optionalDependencies`, but not `peerDependencies`.
 - It always checks the upgrade to the `latest` dist-tag.
 - In a monorepo, run it in each package folder.
-- Migration guides that live only on a website aren't fetched; Claude may use what it knows about them.
+- A migration guide that is spread over several web pages is read only in part: one page per breaking release, without the pages it links to.
 - Release notes come from the repository that the latest version names. When a project has moved to another one, the notes of older versions can be missing, and the report names those versions.
 - Claude can miss a place or flag one that is fine. Use the report as a checklist for the upgrade, not as proof.
 
@@ -101,15 +108,19 @@ Start with `src/main.mjs`: it goes through the steps above one by one.
 | `what-will-break.mjs` | The command line entry point |
 | `src/main.mjs` | The whole run, and the exit code |
 | `src/dependencies.mjs` | Step 1: the dependencies with a breaking upgrade |
-| `src/npm.mjs` | What the npm registry knows about a package |
-| `src/versions.mjs` | Reading and comparing version numbers |
-| `src/release-notes.mjs` | Step 2: one text from all release notes, short enough for Claude |
+| `src/release-notes.mjs` | Step 2: everything the authors wrote about an upgrade, short enough for Claude |
 | `src/github-releases.mjs` | Release notes from GitHub releases |
-| `src/changelog.mjs` | Release notes from `CHANGELOG.md` |
+| `src/changelog.mjs` | Release notes from the changelog |
+| `src/migration-guides.mjs` | Migration guides from the repository or from a web page |
+| `src/package-files.mjs` | What npm installs: the changes in `package.json`, and the files of both versions |
 | `src/source-code.mjs` | The lines of the project that import a package |
-| `src/claude.mjs` | Step 3: the prompt, the options of Claude Code and its answer |
-| `src/report.mjs` | Step 4: everything that is printed |
-| `src/http.mjs`, `src/concurrency.mjs` | Downloads, and doing several things at once |
+| `src/prompts.mjs` | Step 3: what Claude is asked |
+| `src/claude.mjs` | Running Claude Code and checking its answer |
+| `src/requirements.mjs` | Step 4: which new versions don't fit together, and which Node version they need |
+| `src/report.mjs` | Step 5: everything that is printed |
+| `src/versions.mjs`, `src/version-ranges.mjs` | Version numbers, and ranges like `^18.2.0` |
+| `src/npm.mjs`, `src/github.mjs`, `src/web-page.mjs` | What npm, GitHub and other websites know |
+| `src/http.mjs`, `src/tar.mjs`, `src/concurrency.mjs` | Downloads, archives, and doing several things at once |
 
 `npm test` runs the tests. They need neither the network nor a Claude account.
 

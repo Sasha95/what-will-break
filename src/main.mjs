@@ -52,7 +52,7 @@ const USAGE = `Usage: what-will-break [package...] [--dry-run]
 Run it in your project folder. It checks every dependency in package.json (or the ones you name) whose latest
 version is a breaking upgrade, and prints the lines that have to change.
 
-  --dry-run  list the upgrades and the release notes found, without running Claude
+  --dry-run  list the upgrades and what is known about them, without running Claude
 
 Exit codes: 0 nothing to change, 1 something has to change, 2 the check failed or is incomplete.`
 
