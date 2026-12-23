@@ -1,7 +1,7 @@
 // Release notes from GitHub releases.
 
 import { fetchJson } from './http.mjs'
-import { compareVersions, formatVersion, isBetween, majorReleasesBetween } from './versions.mjs'
+import { compareVersions, formatVersion, isBetween } from './versions.mjs'
 
 /** @typedef {import('./versions.mjs').Version} Version */
 /** @typedef {import('./dependencies.mjs').Upgrade} Upgrade */
@@ -18,7 +18,7 @@ import { compareVersions, formatVersion, isBetween, majorReleasesBetween } from 
 
 const PAGE_SIZE = 100 // the most that GitHub returns at once
 const MAX_PAGES = 5
-const MAX_LOOKUPS_BY_TAG = 10
+const MAX_MISSED_RELEASES = 10
 
 /**
  * The repository of an npm package as "owner/name", or null when it is not on GitHub.
@@ -50,66 +50,70 @@ export function parseTag(tag) {
 /**
  * The notes of the GitHub releases that belong to an upgrade.
  * @param {Upgrade} upgrade
+ * @param {Version[]} breaking  the releases of the upgrade that may break code
  * @returns {Promise<ReleaseNote[]>}
  */
-export async function githubReleaseNotes(upgrade) {
+export async function githubReleaseNotes(upgrade, breaking) {
   if (!upgrade.repository) return []
 
-  const listed = await listReleases(upgrade)
-  const missed = await fetchMissedReleases(upgrade, listed)
-  return [...listed, ...missed]
+  const releases = await listReleases(upgrade, breaking)
+  releases.push(...(await findMissedReleases(upgrade, breaking, releases)))
+  return ownReleases(releases, upgrade)
     .filter(release => release.body !== '' && isBetween(release.version, upgrade.from, upgrade.to))
     .map(release => ({ version: release.version, text: `## ${release.tag}\n\n${release.body}` }))
 }
 
-/** Reads the list of releases page by page, newest first, until it has everything that the upgrade needs */
-async function listReleases(upgrade) {
-  const all = []
-  let own = []
+/** Reads the repository's list of releases page by page, newest first, until it has all that the upgrade needs */
+async function listReleases(upgrade, breaking) {
+  const releases = []
   for (let page = 1; page <= MAX_PAGES; page++) {
     const batch = await askGithub(`${upgrade.repository}/releases?per_page=${PAGE_SIZE}&page=${page}`)
     if (!batch) break // GitHub does not have this repository (any more)
 
-    all.push(...batch.map(toRelease).filter(release => release !== null))
-    own = ownReleases(all, upgrade)
+    releases.push(...toReleases(batch))
     const isLastPage = batch.length < PAGE_SIZE
-    if (isLastPage || coverUpgrade(own, upgrade)) break
+    if (isLastPage || coverUpgrade(ownReleases(releases, upgrade), upgrade, breaking)) break
   }
-  return own
+  return releases
 }
 
 /**
  * Whether the releases go back far enough. It is not enough to reach the current version: 14.2.30 can be a late fix
- * for an old version, published after 15.0.0. So the major releases have to be there too.
+ * for an old version, published after 15.0.0. So the breaking releases have to be there too.
  */
-function coverUpgrade(releases, upgrade) {
+function coverUpgrade(releases, upgrade, breaking) {
   const reachCurrentVersion = releases.some(release => compareVersions(release.version, upgrade.from) <= 0)
-  return reachCurrentVersion && missingMajors(releases, upgrade).length === 0
+  return reachCurrentVersion && versionsWithoutRelease(breaking, releases).length === 0
 }
 
-/** The major releases of the upgrade that are not in the list */
-function missingMajors(releases, { from, to }) {
-  const isListed = version => releases.some(release => compareVersions(release.version, version) === 0)
-  return majorReleasesBetween(from, to).filter(version => !isListed(version))
+function versionsWithoutRelease(versions, releases) {
+  const hasRelease = version => releases.some(release => compareVersions(release.version, version) === 0)
+  return versions.filter(version => !hasRelease(version))
 }
 
 /**
- * Projects like Next.js publish hundreds of pre-releases, so a major release can be further back than the pages that
- * were read. Asks GitHub for these releases one by one, by their tags.
+ * Projects like Next.js publish hundreds of pre-releases, so a breaking release can be further back than the pages
+ * that were read. Asks GitHub for these releases one by one, by the tags that they may have.
  */
-async function fetchMissedReleases(upgrade, listed) {
-  const known = listed.at(-1)
-  if (!known) return []
+async function findMissedReleases(upgrade, breaking, releases) {
+  const own = ownReleases(releases, upgrade)
+  const oldestKnown = own.at(-1)
+  if (!oldestKnown) return []
 
-  const versions = missingMajors(listed, upgrade).slice(-MAX_LOOKUPS_BY_TAG)
-  const lookups = versions.map(async version => {
-    // The tag is written like the ones we know: "v16.3.1" → "v16.0.0", "astro@5.2.0" → "astro@5.0.0"
-    const tag = known.tag.replace(formatVersion(known.version), formatVersion(version))
-    const release = await askGithub(`${upgrade.repository}/releases/tags/${encodeURIComponent(tag)}`)
-    return release ? toRelease(release) : null
-  })
-  const releases = await Promise.all(lookups)
-  return releases.filter(release => release !== null)
+  const missed = versionsWithoutRelease(breaking, own).reverse().slice(0, MAX_MISSED_RELEASES) // newest first
+  const tags = missed.flatMap(version => possibleTags(version, oldestKnown))
+  const lookups = tags.map(tag => askGithub(`${upgrade.repository}/releases/tags/${encodeURIComponent(tag)}`))
+  const answers = await Promise.all(lookups)
+  return toReleases(answers.filter(answer => answer !== null))
+}
+
+/**
+ * The tags that a release may have: one in the style of a known release ("astro@5.2.0" → "astro@5.0.0"), or a plain
+ * one from the time before the repository had several packages ("v5.0.0").
+ */
+function possibleTags(version, known) {
+  const sameStyle = known.tag.replace(formatVersion(known.version), formatVersion(version))
+  return [...new Set([sameStyle, `v${formatVersion(version)}`])]
 }
 
 /**
@@ -123,7 +127,7 @@ async function fetchMissedReleases(upgrade, listed) {
  * @param {Upgrade} upgrade
  * @returns {Release[]}
  */
-export function ownReleases(releases, upgrade) {
+function ownReleases(releases, upgrade) {
   const names = new Set(upgrade.packages.flatMap(({ name }) => [name, withoutScope(name)]))
   const isNamed = release => names.has(release.packageName)
   const isPlain = release => release.packageName === ''
@@ -140,11 +144,14 @@ function withoutScope(name) {
   return name.replace(/^@[^/]+\//, '')
 }
 
-/** A release from GitHub's answer, or null for drafts, pre-releases and tags without a version */
-function toRelease({ tag_name: tag, body, draft, prerelease }) {
-  const parsed = parseTag(tag)
-  if (!parsed || draft || prerelease) return null
-  return { tag, ...parsed, body: (body ?? '').trim() }
+/** The releases in GitHub's answers, without drafts, pre-releases and tags that have no version */
+function toReleases(answers) {
+  const releases = []
+  for (const { tag_name: tag, body, draft, prerelease } of answers) {
+    const parsed = parseTag(tag)
+    if (parsed && !draft && !prerelease) releases.push({ tag, ...parsed, body: (body ?? '').trim() })
+  }
+  return releases
 }
 
 /**

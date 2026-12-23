@@ -53,7 +53,7 @@ export function printClaudeStarts(upgrade) {
  */
 export function printResult({ upgrade, notes, importLines, answer, notChecked }) {
   print(`\n${describeUpgrade(upgrade)}`)
-  if (notChecked) {
+  if (notChecked || !notes) {
     print(`  Not checked: ${notChecked}`)
     return
   }
@@ -80,7 +80,7 @@ function printAnswer({ places, remarks, leftOut }, source) {
 
   if (remarks.length > 0) {
     print('\n  Also:')
-    for (const remark of remarks) print(`  - ${indentLines(remark, 4)}`)
+    for (const remark of remarks) print(`  - ${indentLines(withoutBullet(remark), 4)}`)
   }
 
   if (leftOut > 0) print(`\n  Left out ${count(leftOut, 'place')} that Claude named but the project does not have.`)
@@ -115,6 +115,11 @@ function describeDependency({ name, current, latest }) {
  */
 export function count(number, word) {
   return `${number} ${word}${number === 1 ? '' : 's'}`
+}
+
+/** Claude sometimes writes a remark as a list item: "- React 19 needs …" → "React 19 needs …" */
+function withoutBullet(text) {
+  return text.replace(/^\s*[-*•]\s+/, '')
 }
 
 /** Moves every line after the first one to the right, to where the first one starts */

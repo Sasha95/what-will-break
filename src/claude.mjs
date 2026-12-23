@@ -176,7 +176,7 @@ function explainFailure(error, result, stderr) {
  * @param {string} projectDir
  * @returns {Promise<Place[]>}
  */
-export async function keepExistingPlaces(places, projectDir) {
+async function keepExistingPlaces(places, projectDir) {
   const existing = []
   for (const place of places) {
     const file = relative(projectDir, resolve(projectDir, place.file))

@@ -21,8 +21,8 @@ import { findImportLines, readSourceFiles } from './source-code.mjs'
  * What came out for one upgrade.
  * @typedef {object} Result
  * @property {Upgrade} upgrade
- * @property {import('./release-notes.mjs').CollectedNotes} notes
  * @property {string[]} importLines  the lines of the project that import the packages
+ * @property {import('./release-notes.mjs').CollectedNotes | null} notes  null when npm did not answer
  * @property {import('./claude.mjs').Answer | null} answer  null in a dry run and when the check failed
  * @property {string | null} notChecked  the reason why the upgrade could not be checked
  * @property {boolean} failed  true when a download or Claude failed, so there may be more to find
@@ -114,21 +114,23 @@ async function checkProject(projectDir, packageNames, isDryRun) {
 async function checkUpgrade(upgrade, sourceFiles, projectDir, isDryRun) {
   const packageNames = upgrade.packages.map(dependency => dependency.name)
   const importLines = findImportLines(sourceFiles, packageNames)
-  const notes = await collectReleaseNotes(upgrade)
-  const result = { upgrade, notes, importLines, answer: null, notChecked: null, failed: notes.problem !== null }
-
-  if (notes.text === '') {
-    const reason = notes.problem ? ` (${notes.problem})` : ''
-    return { ...result, notChecked: `no release notes found${reason}` }
-  }
-  if (isDryRun) return result
-
-  report.printClaudeStarts(upgrade)
+  /** @type {Result} */
+  const result = { upgrade, importLines, notes: null, answer: null, notChecked: null, failed: false }
   try {
-    return { ...result, answer: await findAffectedCode(upgrade, notes.text, importLines, projectDir) }
+    const notes = await collectReleaseNotes(upgrade)
+    result.notes = notes
+    result.failed = notes.problem !== null
+    if (notes.text === '') {
+      result.notChecked = notes.problem ? `no release notes found (${notes.problem})` : 'no release notes found'
+    } else if (!isDryRun) {
+      report.printClaudeStarts(upgrade)
+      result.answer = await findAffectedCode(upgrade, notes.text, importLines, projectDir)
+    }
   } catch (error) {
-    return { ...result, notChecked: error.message, failed: true }
+    result.notChecked = error.message
+    result.failed = true
   }
+  return result
 }
 
 /**

@@ -46,6 +46,14 @@ export function mockDownloads(t, answers) {
 }
 
 /**
+ * npm's answer with the versions of a package.
+ * @param {string[]} versions
+ */
+export function published(...versions) {
+  return { versions: Object.fromEntries(versions.map(version => [version, {}])) }
+}
+
+/**
  * Puts a program that plays Claude Code first in the PATH.
  * @param {TestContext} t
  * @param {{ stdout?: string | object, stderr?: string, exitCode?: number }} behavior
@@ -97,6 +105,14 @@ export function setVariable(t, name, value) {
 }
 
 /**
+ * Shorter to write than an array: v('1.2.3')
+ * @param {string} text
+ */
+export function v(text) {
+  return parseVersion(text) ?? []
+}
+
+/**
  * An upgrade of one or more packages from the repository "owner/repo".
  * @param {string} from
  * @param {string} to
@@ -104,7 +120,7 @@ export function setVariable(t, name, value) {
  * @returns {import('../src/dependencies.mjs').Upgrade}
  */
 export function createUpgrade(from, to, names = ['pkg']) {
-  const [current, latest] = [from, to].map(text => parseVersion(text) ?? [])
+  const [current, latest] = [v(from), v(to)]
   const repository = 'owner/repo'
   const packages = names.map(name => ({ name, current, latest, repository, directory: '' }))
   return { packages, from: current, to: latest, repository }

@@ -56,32 +56,19 @@ export function isBreakingUpgrade(current, latest) {
 }
 
 /**
- * The major releases between two versions, or the minor ones before 1.0: 17.0.2 → 19.1.0 gives 18.0.0 and 19.0.0.
- * Works with the numbers only, so some of the releases may not exist.
+ * The releases of an upgrade that may break code: the first one of every new major version, or of every new minor
+ * version before 1.0. From 17.0.2 to 19.1.0 these are 18.0.0 and 19.0.0.
+ *
+ * It takes the published versions, because the numbers alone can mislead: the first stable TypeScript 5 was 5.0.2, and
+ * Material UI went from 7 straight to 9.
+ * @param {Version[]} published
  * @param {Version} from
  * @param {Version} to
- * @returns {Version[]}
+ * @returns {Version[]} oldest first
  */
-export function majorReleasesBetween(from, to) {
-  const releases = []
-  if (to[0] > 0) {
-    for (let major = from[0] + 1; major <= to[0]; major++) releases.push([major, 0, 0])
-  } else {
-    for (let minor = from[1] + 1; minor <= to[1]; minor++) releases.push([0, minor, 0])
-  }
-  return releases
-}
-
-/**
- * What a release is by its number: x.0.0 is a 'major' one, x.y.0 a 'minor' one, x.y.z a 'patch'.
- * Before 1.0 a new minor version may break code, so 0.x.0 counts as 'major'.
- * @param {Version} version
- * @returns {'major' | 'minor' | 'patch'}
- */
-export function releaseType([major, minor, patch]) {
-  if (patch > 0) return 'patch'
-  if (major > 0 && minor > 0) return 'minor'
-  return 'major'
+export function breakingReleases(published, from, to) {
+  const releases = published.filter(version => isBetween(version, from, to)).sort(compareVersions)
+  return releases.filter((version, index) => isBreakingUpgrade(releases[index - 1] ?? from, version))
 }
 
 // One version inside a range, with the operator in front of it: "^18.2.0", ">= 16", "<19", "1.x".

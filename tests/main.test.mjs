@@ -5,9 +5,10 @@ import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { main } from '../src/main.mjs'
-import { claudeAnswer, createFolder, installFakeClaude, mockDownloads } from './helpers.mjs'
+import { claudeAnswer, createFolder, installFakeClaude, mockDownloads, published } from './helpers.mjs'
 
 const latestOf = name => `https://registry.npmjs.org/${name}/latest`
+const versionsOf = name => `https://registry.npmjs.org/${name}`
 const RELEASES = 'https://api.github.com/repos/react/react/releases?per_page=100&page=1'
 
 /** A project with one breaking upgrade (react and react-dom) and one package that is up to date (vite) */
@@ -17,7 +18,9 @@ const PROJECT = {
 }
 const DOWNLOADS = {
   [latestOf('react')]: { version: '19.1.0', repository: 'react/react' },
+  [versionsOf('react')]: published('18.2.0', '19.0.0', '19.1.0'),
   [latestOf('react-dom')]: { version: '19.1.0', repository: 'react/react' },
+  [versionsOf('react-dom')]: published('18.2.0', '19.0.0', '19.1.0'),
   [latestOf('vite')]: { version: '7.2.0', repository: 'vitejs/vite' },
   [RELEASES]: [
     { tag_name: 'v19.1.0', body: 'Added useEffectEvent' },
@@ -122,6 +125,10 @@ test('a failure of npm is not a clean result', async t => {
   assert.match(stderr, /Could not look up vite: registry\.npmjs\.org answered HTTP 503/)
   assert.equal(stdout, 'No breaking upgrades (0 of 3 packages compared with npm).\n')
   assert.equal(exitCode, 2)
+
+  const secondRequestFails = await run(t, [], { downloads: { ...DOWNLOADS, [versionsOf('react')]: 503 } })
+  assert.match(secondRequestFails.stdout, /Not checked: registry\.npmjs\.org answered HTTP 503/)
+  assert.equal(secondRequestFails.exitCode, 2)
 })
 
 test('a failure of GitHub is not a clean result', async t => {
@@ -132,19 +139,19 @@ test('a failure of GitHub is not a clean result', async t => {
   await assert.rejects(readCall(), { code: 'ENOENT' })
 })
 
-test('warns when a major release has no notes', async t => {
+test('warns when a breaking release has no notes', async t => {
   await installFakeClaude(t, { stdout: claudeAnswer([]) })
   const changelog = 'https://raw.githubusercontent.com/react/react/HEAD/CHANGELOG.md'
-  const withoutMajor = { ...DOWNLOADS, [RELEASES]: 500, [changelog]: '## 19.1.0\n- New\n## 18.3.0\n- Newer' }
+  const withoutNotes = { ...DOWNLOADS, [RELEASES]: 500, [changelog]: '## 19.1.0\n- New\n## 18.3.0\n- Newer' }
 
-  const incomplete = await run(t, [], { downloads: withoutMajor })
+  const incomplete = await run(t, [], { downloads: withoutNotes })
   assert.match(
     incomplete.stdout,
     /Careful: no release notes were found for 19\.0\.0 \(api\.github\.com answered HTTP 500\)\./,
   )
   assert.equal(incomplete.exitCode, 2)
 
-  const neverWritten = await run(t, [], { downloads: { ...withoutMajor, [RELEASES]: 404 } })
+  const neverWritten = await run(t, [], { downloads: { ...withoutNotes, [RELEASES]: 404 } })
   assert.match(neverWritten.stdout, /Careful: no release notes were found for 19\.0\.0\.\n/)
   assert.equal(neverWritten.exitCode, 0)
 })
@@ -152,7 +159,11 @@ test('warns when a major release has no notes', async t => {
 test('one package without release notes does not stop the others', async t => {
   await installFakeClaude(t, { stdout: claudeAnswer([FOUND_PLACE]) })
   const files = { ...PROJECT, 'package.json': { dependencies: { 'home-made': '^1.0.0', 'react-dom': '^18.2.0' } } }
-  const downloads = { ...DOWNLOADS, [latestOf('home-made')]: { version: '2.0.0' } }
+  const downloads = {
+    ...DOWNLOADS,
+    [latestOf('home-made')]: { version: '2.0.0' },
+    [versionsOf('home-made')]: published('1.0.0', '2.0.0'),
+  }
   const { exitCode, stdout } = await run(t, [], { files, downloads })
   assert.match(stdout, /home-made 1\.0\.0 → 2\.0\.0\n {2}Not checked: no release notes found\n/)
   assert.match(stdout, /src\/main\.jsx:3 {2}ReactDOM\.render/)
@@ -165,6 +176,12 @@ test('mentions places that Claude made up, without showing them', async t => {
   const { stdout } = await run(t, [])
   assert.match(stdout, /Left out 1 place that Claude named but the project does not have\./)
   assert.doesNotMatch(stdout, /imaginary/)
+})
+
+test('shows remarks that Claude wrote as a list', async t => {
+  await installFakeClaude(t, { stdout: claudeAnswer([], ['- Needs Node 20', '* Needs Vite 5:\nsee vite.config.js']) })
+  const { stdout } = await run(t, [])
+  assert.match(stdout, /\n {2}- Needs Node 20\n {2}- Needs Vite 5:\n {4}see vite\.config\.js\n/)
 })
 
 test('text from outside cannot control the terminal', async t => {

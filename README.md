@@ -35,9 +35,9 @@ react 18.2.0 → 19.3.1, react-dom 18.2.0 → 19.3.1
 ## How it works
 
 1. **It finds the breaking upgrades.** It reads `package.json` and asks npm for the latest version of every dependency. An upgrade is breaking when the major version changes, or the minor version of a 0.x package. The current version comes from `node_modules`, or from the lowest version the range allows when nothing is installed.
-2. **It collects what changed.** The release notes in between come from GitHub releases and from `CHANGELOG.md`; where both describe a version, the longer text wins. Monorepo tags like `react-dom@19.0.0` work too. When the notes are long, major releases get their place first.
+2. **It collects what changed.** The release notes in between come from GitHub releases and from `CHANGELOG.md`; where both describe a version, the longer text wins. Monorepo tags like `react-dom@19.0.0` work too. When the notes are long, the first release of every new major version gets its place first, because it lists the breaking changes.
 3. **Claude finds the affected code.** whatbreaks runs Claude Code (`claude -p`) in your project, and lets it only read files. Claude lists the breaking changes in the notes, searches the code and config for each one (starting from the lines that import the package) and reads what it finds. Packages released together, like react and react-dom, share one run.
-4. **It prints the places to change,** each with a fix. Places that don't exist in your project are left out, and major releases without any notes are named, because Claude can't know what changed in them.
+4. **It prints the places to change,** each with a fix. Places that don't exist in your project are left out. Breaking releases without any notes are named, because Claude can't know what changed in them.
 
 ## Requirements
 
@@ -101,6 +101,7 @@ Start with `src/main.mjs`: it goes through the steps above one by one.
 | `whatbreaks.mjs` | The command line entry point |
 | `src/main.mjs` | The whole run, and the exit code |
 | `src/dependencies.mjs` | Step 1: the dependencies with a breaking upgrade |
+| `src/npm.mjs` | What the npm registry knows about a package |
 | `src/versions.mjs` | Reading and comparing version numbers |
 | `src/release-notes.mjs` | Step 2: one text from all release notes, short enough for Claude |
 | `src/github-releases.mjs` | Release notes from GitHub releases |

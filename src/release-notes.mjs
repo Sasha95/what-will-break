@@ -2,7 +2,8 @@
 
 import { changelogNotes } from './changelog.mjs'
 import { githubReleaseNotes } from './github-releases.mjs'
-import { compareVersions, formatVersion, majorReleasesBetween, releaseType } from './versions.mjs'
+import { fetchPublishedVersions } from './npm.mjs'
+import { breakingReleases, compareVersions, formatVersion } from './versions.mjs'
 
 /** @typedef {import('./versions.mjs').Version} Version */
 /** @typedef {import('./dependencies.mjs').Upgrade} Upgrade */
@@ -19,14 +20,14 @@ import { compareVersions, formatVersion, majorReleasesBetween, releaseType } fro
  * @typedef {object} CollectedNotes
  * @property {string} text  '' when nothing was found
  * @property {Version[]} versions  the releases that the text covers
- * @property {Version[]} missing  major releases without any notes: Claude cannot know what changed in them
+ * @property {Version[]} missing  breaking releases without any notes: Claude cannot know what changed in them
  * @property {string | null} problem  the failed download behind the missing notes: "api.github.com answered HTTP 403"
  */
 
 // Limits in characters. The whole text is about 15,000 tokens, a small part of what Claude can read at once.
 const TEXT_LIMIT = 60_000
-const MAJOR_RELEASES_LIMIT = 45_000 // shared equally by all major releases
-const OTHER_RELEASE_LIMIT = 10_000 // for each minor release and each patch
+const BREAKING_RELEASES_LIMIT = 45_000 // shared equally by all breaking releases
+const OTHER_RELEASE_LIMIT = 10_000 // for each of the other releases
 
 /**
  * Collects the notes from GitHub releases and from the changelog. Many projects write the details in only one of the
@@ -35,20 +36,23 @@ const OTHER_RELEASE_LIMIT = 10_000 // for each minor release and each patch
  * @returns {Promise<CollectedNotes>}
  */
 export async function collectReleaseNotes(upgrade) {
-  const sources = await Promise.allSettled([githubReleaseNotes(upgrade), changelogNotes(upgrade)])
+  const published = await fetchPublishedVersions(upgrade.packages[0].name)
+  const breaking = breakingReleases(published, upgrade.from, upgrade.to)
+
+  const sources = await Promise.allSettled([githubReleaseNotes(upgrade, breaking), changelogNotes(upgrade)])
   const found = sources.map(source => (source.status === 'fulfilled' ? source.value : []))
   const failed = sources.find(source => source.status === 'rejected')
 
   const notes = longestPerVersion(found)
-  const missing = majorReleasesBetween(upgrade.from, upgrade.to).filter(version => !hasNotesFor(version, notes))
+  const missing = breaking.filter(version => !hasNotesFor(version, notes))
   const isComplete = notes.length > 0 && missing.length === 0
   const problem = failed && !isComplete ? failed.reason.message : null
-  return { ...fitIntoPrompt(notes), missing, problem }
+  return { ...fitIntoPrompt(notes, breaking), missing, problem }
 }
 
 /**
- * Whether there are notes for a major release. A patch right after it counts too, because x.0.0 is not always
- * published: the first stable TypeScript 5 was 5.0.2.
+ * Whether there are notes for a breaking release. Another patch of the same version counts too: a project can describe
+ * 5.0.0, and then publish it as 5.0.1.
  * @param {Version} release
  * @param {ReleaseNote[]} notes
  */
@@ -61,7 +65,7 @@ function hasNotesFor(release, notes) {
  * @param {ReleaseNote[][]} sources
  * @returns {ReleaseNote[]}
  */
-export function longestPerVersion(sources) {
+function longestPerVersion(sources) {
   /** @type {Map<string, ReleaseNote>} */
   const longest = new Map()
   for (const notes of sources) {
@@ -89,20 +93,25 @@ function joinSameVersions(notes) {
 }
 
 /**
- * Puts the notes into one text, oldest release first. When there is too much, major releases get their place before
- * minor ones, and those before patches.
+ * Puts the notes into one text, oldest release first. When there is too much, the breaking releases get their place
+ * first, then the minor ones, then the patches.
  * @param {ReleaseNote[]} notes
+ * @param {Version[]} breaking
  * @returns {{ text: string, versions: Version[] }}
  */
-export function fitIntoPrompt(notes) {
+export function fitIntoPrompt(notes, breaking) {
   const oldestFirst = (a, b) => compareVersions(a.version, b.version)
-  const ofType = type => notes.filter(note => releaseType(note.version) === type).sort(oldestFirst)
+  const isBreaking = note => breaking.some(version => compareVersions(version, note.version) === 0)
+  const isPatch = note => note.version[2] > 0
 
-  const majors = ofType('major')
+  const sorted = [...notes].sort(oldestFirst)
+  const breakingNotes = sorted.filter(isBreaking)
+  const share = Math.floor(BREAKING_RELEASES_LIMIT / breakingNotes.length)
+  const otherNotes = sorted.filter(note => !isBreaking(note)).map(note => shorten(note, OTHER_RELEASE_LIMIT))
   const mostImportantFirst = [
-    ...majors.map(note => shorten(note, Math.floor(MAJOR_RELEASES_LIMIT / majors.length))),
-    ...ofType('minor').map(note => shorten(note, OTHER_RELEASE_LIMIT)),
-    ...ofType('patch').map(note => shorten(note, OTHER_RELEASE_LIMIT)),
+    ...breakingNotes.map(note => shorten(note, share)),
+    ...otherNotes.filter(note => !isPatch(note)),
+    ...otherNotes.filter(isPatch),
   ]
 
   const kept = []

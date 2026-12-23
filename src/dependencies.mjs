@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { githubRepository } from './github-releases.mjs'
-import { fetchJson } from './http.mjs'
+import { fetchLatestManifest } from './npm.mjs'
 import { compareVersions, isBreakingUpgrade, lowestAllowedVersion, parseVersion } from './versions.mjs'
 
 /** @typedef {import('./versions.mjs').Version} Version */
@@ -81,7 +81,7 @@ export async function lookUp({ name, range }, projectDir) {
 
   let manifest
   try {
-    manifest = await fetchJson(`https://registry.npmjs.org/${name.replace('/', '%2F')}/latest`)
+    manifest = await fetchLatestManifest(name)
   } catch (error) {
     return { name, failed: error.message }
   }
