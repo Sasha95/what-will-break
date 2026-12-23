@@ -82,9 +82,10 @@ test('writes nothing outside the folder, and only files that can be read as text
     createDependency('pkg', '1.0.0', '2.0.0', manifestOf('2.0.0')),
   ])
   t.after(remove)
-  const files = (await readdir(root, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile())
+  const paths = await readdir(root, { recursive: true })
+  const files = paths.filter(path => path.includes('.')) // The names of the folders have no dot
   assert.deepEqual(
-    files.map(entry => join(entry.parentPath, entry.name)),
+    files.map(file => join(root, file)),
     [join(folders[0].latest, 'package/index.d.ts')],
   )
 })
