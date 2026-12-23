@@ -42,8 +42,11 @@ npm test`,
 })
 
 test('copes with a page that is broken', () => {
-  assert.equal(htmlToText('<p>1 < 2<br>Next<nav>Menu</nav> line<!-- a <b>note</b> --><p>End<script>track('), '1 < 2\nNext line\nEnd')
-  assert.equal(htmlToText('<main><h2>Changes</h2><ul><li>\n  <p>One</p></li><li>Two</ul>'), '## Changes\n\n- One\n\n- Two')
+  const unfinished = '<p>1 < 2<br>Next<nav>Menu</nav> line<!-- a <b>note</b> --><p>End<script>track('
+  assert.equal(htmlToText(unfinished), '1 < 2\nNext line\nEnd')
+
+  const withoutEndTags = '<main><h2>Changes</h2><ul><li>\n  <p>One</p></li><li>Two</ul>'
+  assert.equal(htmlToText(withoutEndTags), '## Changes\n\n- One\n\n- Two')
 })
 
 test('is quick with a large page that does not close its tags', () => {
