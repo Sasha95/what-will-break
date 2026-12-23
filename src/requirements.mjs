@@ -9,7 +9,7 @@ import { compareVersions } from './versions.mjs'
 /** @typedef {import('./dependencies.mjs').Dependency} Dependency */
 
 /**
- * A package whose latest version does not fit to others, usually because they do not support it yet.
+ * A package whose latest version does not fit the others, usually because they do not support it yet.
  * @typedef {object} Conflict
  * @property {Dependency} dependency
  * @property {{ by: Dependency, range: string }[]} needs  which versions the others need

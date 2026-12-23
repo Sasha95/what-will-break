@@ -282,7 +282,7 @@ test('says when the new versions do not fit together, even without a place to ch
 All upgrades together
   The new versions need Node 20.19.0 or newer (vite 7.2.0).
 
-  react 19.1.0 does not fit to the others:
+  react 19.1.0 does not fit the others:
   - vite 7.2.0 needs ^18.0.0
     The newest version that fits is 18.2.0.
 

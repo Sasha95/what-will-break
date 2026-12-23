@@ -120,7 +120,7 @@ export function printTogether({ conflicts, node, answer, notChecked }) {
     print(`  The new versions need Node ${formatVersion(node.version)} or newer (${neededBy}).`)
   }
   for (const { dependency, needs, newestFitting } of conflicts) {
-    print(`\n  ${dependency.name} ${formatVersion(dependency.latest)} does not fit to the others:`)
+    print(`\n  ${dependency.name} ${formatVersion(dependency.latest)} does not fit the others:`)
     for (const { by, range } of needs) print(`  - ${by.name} ${formatVersion(by.latest)} needs ${range}`)
     if (newestFitting) print(`    The newest version that fits is ${formatVersion(newestFitting)}.`)
   }

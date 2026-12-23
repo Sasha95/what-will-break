@@ -3,33 +3,46 @@
 Find the code that breaks when you upgrade your npm dependencies, before you upgrade them.
 
 ```
-$ what-will-break react react-dom react-router-dom marked superagent history
-Looking up 6 packages on npm…
-5 breaking upgrades: react 16.3.0 → 19.3.1, react-dom 16.3.0 → 19.3.1; react-router-dom 4.1.2 → 7.18.8; marked 0.3.6 → 18.4.4; …
+$ what-will-break
+Looking up 39 packages on npm…
+25 breaking upgrades: …; @vitest/coverage-v8 1.6.0 → 5.1.2, vitest 1.6.0 → 5.1.2; …; zod 3.23.8 → 4.6.7; …
 
-marked 0.3.6 → 18.4.4
-  2 places to change (checked against the release notes of 195 versions):
+@vitest/coverage-v8 1.6.0 → 5.1.2, vitest 1.6.0 → 5.1.2
+  2 places to change (checked against the release notes of 10 versions and 4 migration guides):
 
-  src/components/Article/index.js:6  default import `marked`
-    marked 4.0.0 removed the default export, so `import marked from 'marked'` gives `undefined` (or fails to resolve under ESM).
-    Fix: import { marked } from 'marked';
-
-  src/components/Article/index.js:38  marked(body, { sanitize: true })
-    The `sanitize` option was deprecated in 0.7.0 and removed in 8.0.0, so it is silently ignored and raw HTML in article bodies goes straight into `dangerouslySetInnerHTML` (line 60), which is an XSS hole.
-    Fix: Sanitize the output with DOMPurify instead: `const markup = { __html: DOMPurify.sanitize(marked.parse(this.props.article.body)) };` (add `import DOMPurify from 'dompurify'`).
-
-  Also:
-  - Runtime: marked 16+ needs Node >= 20, so dev/build machines and CI must run Node 20 or newer.
+  vite.config.mts:5  test (default test.exclude)
+    From Vitest 4 on, the default exclude only skips node_modules and .git, not dist; `tsup` with entry `./src` writes the compiled test files to dist/**/__tests__/*.test.js, so after `npm run build` the `vitest run` command also collects those compiled copies, and they break because their `vi.mock('@/...')` calls point at modules that are already bundled.
+    Fix: Inside `test`, add `exclude: [...configDefaults.exclude, '**/dist/**']`, with `configDefaults` imported from 'vitest/config'. Alternatively, set `dir: 'src'`.
   …
 
-superagent 3.8.2 → 10.4.2
-  Nothing to change (checked against the release notes of 61 versions).
+zod 3.23.8 → 4.6.7
+  1 place to change (checked against the release notes of 19 versions):
+
+  src/common/utils/httpHandlers.ts:16  ZodError.errors
+    Zod 4 removed the `.errors` alias from `ZodError`. This line no longer type-checks, and at runtime `err.errors` is undefined, so `.map` throws inside the catch block. Invalid requests then fail with an unhandled 500 error instead of a 400 'Invalid input' response.
+    Fix: const errorMessage = `Invalid input: ${(err as ZodError).issues.map((e) => e.message).join(', ')}`;
   …
 
-17 places to change.
+All upgrades together
+  The new versions need Node 26.13.0 or newer (@semantic-release/changelog 8.0.0, …).
+
+  typescript 7.1.2 does not fit the others:
+  - @typescript-eslint/eslint-plugin 8.77.0 needs >=4.8.4 <6.1.0
+  - @typescript-eslint/parser 8.77.0 needs >=4.8.4 <6.1.0
+    The newest version that fits is 6.0.3.
+  …
+
+26 places to change.
+Cannot be upgraded to the latest version yet: typescript.
 ```
 
-This is a real run, shortened, in a [public example app](https://github.com/gothinkster/react-redux-realworld-example-app) with old dependencies.
+This is a real run, shortened, in a [public template for Express APIs](https://github.com/edwinhern/express-typescript).
+
+## How well it works
+
+It was tested on three public projects: an Express API [in JavaScript](https://github.com/hagopj13/node-express-boilerplate), one [in TypeScript](https://github.com/edwinhern/express-typescript), and a [Next.js starter with Tailwind](https://github.com/theodorusclarence/ts-nextjs-tailwind-starter). First every dependency was really upgraded, and everything that then stopped working or behaved differently was written down: 46 breakages. what-will-break only reads the code, and it named 43 of them.
+
+The first two projects helped to improve the tool. The third one did not, and there it named 22 of 24. The three missed breakages only show when the tests or the linter run, so run yours after the upgrade too.
 
 ## How it works
 
@@ -65,7 +78,9 @@ what-will-break react next   # only these
 what-will-break --dry-run    # list the upgrades and what is known about them, without running Claude
 ```
 
-Every upgrade is one run of Claude, and all of them together one more. Three run at once: a project with 27 upgrades took six minutes. Two environment variables can help:
+Every upgrade is one run of Claude, and all of them together one more. Three run at once, so the projects above, with 23 to 27 upgrades each, took four to six minutes. At API prices that was $5 to $8 per project. With a subscription, the runs count against your plan's limits.
+
+Two environment variables can help:
 
 - `GITHUB_TOKEN` raises the GitHub API limit from 60 to 5,000 requests an hour: `GITHUB_TOKEN=$(gh auth token) what-will-break`. A project with many upgrades needs it.
 - `ANTHROPIC_MODEL` picks the model Claude Code uses: `ANTHROPIC_MODEL=sonnet what-will-break`.
