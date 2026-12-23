@@ -14,7 +14,7 @@ export function* readTar(archive) {
   let position = 0
   while (position + BLOCK_SIZE <= archive.length) {
     const header = archive.subarray(position, position + BLOCK_SIZE)
-    const size = parseInt(readField(header, 124, 12), 8) || 0
+    const size = readSize(header)
     const content = archive.subarray(position + BLOCK_SIZE, position + BLOCK_SIZE + size)
     position += BLOCK_SIZE + Math.ceil(size / BLOCK_SIZE) * BLOCK_SIZE
 
@@ -30,6 +30,12 @@ export function* readTar(archive) {
       longPath = null
     }
   }
+}
+
+/** The size of a file is an octal number. In a damaged header it can be anything: then the file counts as empty. */
+function readSize(header) {
+  const size = parseInt(readField(header, 124, 12), 8)
+  return size > 0 ? size : 0
 }
 
 /** The path in a header. The standard format has a second field for the folders in front of it. */

@@ -173,7 +173,7 @@ function words(text) {
 
 // ---- Pages that the release notes link to ----
 
-const MARKDOWN_LINK = /\[([^\]]*)\]\((https?:\/\/[^\s)]+)[^)]*\)/g
+const MARKDOWN_LINK = /\[([^[\]]*)\]\((https?:\/\/[^\s)]+)(?:\s[^)]*)?\)/g
 const BARE_ADDRESS = /https?:\/\/[^\s)\]<>"']+/g
 const ABOUT_UPGRADES = /migrat|upgrad/i
 const ABOUT_THE_RELEASE = /announc|blog|breaking|release[-_ ]?(note|post)|what.?s[-_ ]new/i
@@ -224,7 +224,7 @@ function withoutViewer(address) {
 function mentions([major, minor], text) {
   const number = major > 0 ? `${major}` : `0\\.${minor}`
   const isWholeVersion = '(?!\\.?\\d)'
-  const named = `(?:\\bv|\\b(?!${OTHER_NUMBERS})(?:[A-Z][\\w.]*|to|from) v?)${number}(?:\\.[0x])*${isWholeVersion}`
+  const named = `(?:\\bv|\\b(?!${OTHER_NUMBERS})(?:[A-Z][\\w.]{0,30}|to|from) v?)${number}(?:\\.[0x])*${isWholeVersion}`
   const withZero = `(?<![\\d.])${number}(?:\\.[0x])+${isWholeVersion}`
   return new RegExp(`${named}|${withZero}`).test(text)
 }
@@ -263,7 +263,7 @@ function findHeadings(lines) {
   lines.forEach((text, line) => {
     if (/^\s*(```|~~~)/.test(text)) isInCodeBlock = !isInCodeBlock
     const heading = isInCodeBlock ? null : text.match(/^(#+)\s+(.*)$/)
-    if (heading) headings.push({ line, level: heading[1].length, title: heading[2] })
+    if (heading) headings.push({ line, level: heading[1].length, title: heading[2].slice(0, 200) })
   })
   return headings
 }

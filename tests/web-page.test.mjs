@@ -41,6 +41,19 @@ npm test`,
   )
 })
 
+test('copes with a page that is broken', () => {
+  assert.equal(htmlToText('<p>1 < 2<br>Next<nav>Menu</nav> line<!-- a <b>note</b> --><p>End<script>track('), '1 < 2\nNext line\nEnd')
+  assert.equal(htmlToText('<main><h2>Changes</h2><ul><li>\n  <p>One</p></li><li>Two</ul>'), '## Changes\n\n- One\n\n- Two')
+})
+
+test('is quick with a large page that does not close its tags', () => {
+  const start = performance.now()
+  for (const tag of ['<main ', '<nav ', '<nav>', '<!--', '<script>', '<h1 ', '<li>', '</td>', '<', '\n', ' ']) {
+    htmlToText(tag.repeat(100_000))
+  }
+  assert.ok(performance.now() - start < 5000)
+})
+
 test('reads HTML as text, and Markdown as it is', async t => {
   mockDownloads(t, { 'https://react.dev/guide': PAGE, 'https://react.dev/guide.md': '# <App> & more' })
   assert.match(await readWebPage('https://react.dev/guide'), /^# Upgrade Guide\n/)

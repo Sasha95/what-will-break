@@ -54,3 +54,17 @@ test('stops at the end of an incomplete archive', () => {
   assert.deepEqual(filesIn(tarHeader('package/index.js', 5000), paddedToBlock('cut')).length, 1)
   assert.deepEqual(filesIn(Buffer.from('not an archive')), [])
 })
+
+test('goes on after a damaged size', () => {
+  const damaged = ['-0000001000', 'no number', ''].map(size => {
+    const header = tarHeader('package/damaged.js', 0)
+    header.fill(0, 124, 136).write(size, 124)
+    return header
+  })
+  assert.deepEqual(filesIn(...damaged, tarHeader('package/index.js', 4), paddedToBlock('last')), [
+    'package/damaged.js: ',
+    'package/damaged.js: ',
+    'package/damaged.js: ',
+    'package/index.js: last',
+  ])
+})

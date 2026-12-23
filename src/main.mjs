@@ -154,11 +154,12 @@ async function checkUpgrade(upgrade, allUpgrades, sourceFiles, projectDir, isDry
     result.failed = notes.problem !== null
     if (isDryRun) return result
 
+    const manifestChanges = await describeManifestChanges(upgrade.packages)
     const unpacked = await unpackWhenNotesAreMissing(upgrade, notes)
+    result.manifestChanges = manifestChanges
     result.comparedFiles = unpacked !== null
-    result.manifestChanges = await describeManifestChanges(upgrade.packages)
+
     const otherUpgrades = allUpgrades.filter(other => other !== upgrade)
-    const { manifestChanges } = result
     const prompt = upgradePrompt({ upgrade, otherUpgrades, notes, manifestChanges, importLines, unpacked })
     report.printClaudeStarts(upgrade)
     result.answer = await findAffectedCode(prompt, projectDir, unpacked?.root).finally(() => unpacked?.remove())
