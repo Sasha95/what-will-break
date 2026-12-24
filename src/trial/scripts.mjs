@@ -116,7 +116,7 @@ function tidyUp(output, projectFolder) {
   const isTable = line => line.split('|').length > 5 // File | % Stmts | % Branch | % Funcs | % Lines | Uncovered Lines
   const lines = output.split('\n').filter(line => !isTable(line))
   // Nobody can open the files of the copy when it is gone. But the project has the same ones.
-  return lines.join('\n').replaceAll(`${projectFolder}/`, '')
+  return lines.join('\n').replaceAll(`${projectFolder}/`, '').replaceAll(projectFolder, '.')
 }
 
 /**

@@ -61,9 +61,10 @@ All files |   22.58 |      100 |       0 |   22.58 |
 })
 
 test('names the files as they are in the project, not in its copy', async t => {
-  const command = "console.log('Error in ' + process.cwd() + '/src/app.js:3')"
+  const command = "console.log('Checking ' + process.cwd() + ': error in ' + process.cwd() + '/src/app.js:3')"
   const { before, after } = await runTwice(t, { files: {}, command, change: {} })
-  assert.deepEqual([before.output, after.output], ['Error in src/app.js:3', 'Error in src/app.js:3'])
+  assert.equal(before.output, 'Checking .: error in src/app.js:3')
+  assert.equal(after.output, before.output)
 })
 
 test('lets the fixer of the project repair what it can', async t => {
