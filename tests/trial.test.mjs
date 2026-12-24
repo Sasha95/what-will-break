@@ -200,11 +200,18 @@ test('gives up after some rounds', async t => {
   assert.deepEqual(outcomeOf(result), ['test fails'])
 })
 
-test('lets Claude print something in the scripts, and takes that out again', async t => {
-  const temporary = code => `/* what-will-break: begin */\n${code}\n/* what-will-break: end */\n`
-  const printsMore = "if (code.includes('listen(')) console.log('The app says: use createRoot')"
-  const { copy, prompts, result } = await tryUpgrade(t, {
-    files: { 'test.js': `${TEST_SCRIPT}\n${printsMore}` },
+// This test prints more when Claude adds the code for it
+const TALKING_TEST = `${TEST_SCRIPT}\nif (code.includes('listen(')) console.log('The app says: use createRoot')`
+const temporary = code => `/* what-will-break: begin */\n${code}\n/* what-will-break: end */\n`
+
+test('lets Claude print something in the scripts that fail, and takes that out again', async t => {
+  const scripts = { lint: 'node lint.js', test: 'node test.js' }
+  const { copy, progress, prompts, result } = await tryUpgrade(t, {
+    files: {
+      'package.json': { ...PROJECT['package.json'], scripts },
+      'lint.js': "process.exitCode = require('node:fs').readFileSync('index.js', 'utf8').includes('listen(') ? 1 : 0",
+      'test.js': TALKING_TEST,
+    },
     claude: [
       async folder => {
         await edit(folder, 'index.js', 'render(app)', `${temporary('listen(app)')}render(app)`)
@@ -216,10 +223,21 @@ test('lets Claude print something in the scripts, and takes that out again', asy
       },
     ],
   })
+  assert.match(progress, /Running test with code that prints more…\n {2}test fails/)
+  assert.match(prompts[1], /these scripts of the project fail with Node [\d.]+: test\./) // The linter has not seen it
   assert.match(prompts[1], /The app says: use createRoot/)
-  assert.deepEqual(outcomeOf(result), ['test passes'])
+  assert.deepEqual(outcomeOf(result), ['lint passes', 'test passes'])
   assert.deepEqual(result.changedFiles, ['index.js', 'package-lock.json', 'package.json'])
   assert.equal(existsSync(join(copy.folder, 'probe.js')), false)
+})
+
+test('reports how the scripts end without the code that only prints something', async t => {
+  const { prompts, result } = await tryUpgrade(t, {
+    files: { 'test.js': TALKING_TEST },
+    claude: [folder => edit(folder, 'index.js', 'render(app)', `${temporary('listen(app)')}render(app)`)],
+  })
+  assert.equal(prompts.length, 2)
+  assert.equal(result.after[0].output, 'render is not a function\nfindDOMNode is not a function')
 })
 
 test('keeps what Claude has changed before it failed', async t => {
@@ -228,14 +246,14 @@ test('keeps what Claude has changed before it failed', async t => {
     knownPlaces: [{}],
     claude: [
       async folder => {
-        await edit(folder, 'index.js', 'render(app)', 'createRoot(app)')
+        await edit(folder, 'index.js', 'render(app)', `${temporary('listen(app)')}createRoot(app)`)
         throw new Error('Claude Code failed: usage limit reached')
       },
     ],
   })
   assert.equal(result.problem, 'Claude Code failed: usage limit reached')
   assert.equal(result.after[0].output, 'findDOMNode is not a function')
-  assert.match(git(project, 'show', `${result.branch}:index.js`), /createRoot\(app\)/)
+  assert.equal(git(project, 'show', `${result.branch}:index.js`), '// The app\ncreateRoot(app)\nfindDOMNode(app)')
 })
 
 test('shows Claude what failed before the upgrade too', async t => {

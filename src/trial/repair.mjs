@@ -9,7 +9,7 @@ import { installOlderVersions } from './older-versions.mjs'
 import { acceptChanges, acceptedState, deleteEmptiedFiles, findOriginalLine, ignoreNewFiles } from './project-copy.mjs'
 import { applyPrompt, CHANGE_RULES, repairPrompt } from './prompts.mjs'
 import { runScriptsAgain } from './scripts.mjs'
-import { removeTemporaryCode } from './temporary-code.mjs'
+import { removeTemporaryCode, runWithTemporaryCode } from './temporary-code.mjs'
 
 /** @typedef {import('../tools/claude.mjs').ClaudeCode} ClaudeCode */
 /** @typedef {import('../tools/claude.mjs').Place} Place */
@@ -61,7 +61,8 @@ export async function repair(trial, known, claude) {
   const notes = []
   /** @type {Map<string, SetBack>} */
   const setBack = new Map() // by the names of the packages
-  let after
+  /** @type {ScriptResult[] | null} */
+  let after = null // null as long as the scripts have not run with the code as it is now
   let problem = null
 
   const installed = () =>
@@ -86,9 +87,8 @@ export async function repair(trial, known, claude) {
       known.places.forEach(place => places.delete(addressOf(place))) // The report has them already
     }
     after = await runScriptsOf(trial)
-    for (let runsLeft = MAX_REPAIRS; runsLeft > 0; runsLeft--) {
-      const failures = after.filter(({ hasNewProblem }) => hasNewProblem)
-      if (failures.length === 0) break
+    let failures = after.filter(({ hasNewProblem }) => hasNewProblem)
+    for (let runsLeft = MAX_REPAIRS; runsLeft > 0 && failures.length > 0; runsLeft--) {
       printProgress(`Claude is looking at what fails: ${failures.map(({ script }) => script.name).join(', ')}…`)
       const prompt = repairPrompt({
         upgraded: installed(),
@@ -101,14 +101,19 @@ export async function repair(trial, known, claude) {
       })
       const hasChanged = await change(prompt)
       if (!hasChanged) break
+      after = null
+      failures = await runWithTemporaryCode(trial, failures)
+      if (failures.length > 0) continue
       after = await runScriptsOf(trial)
+      failures = after.filter(({ hasNewProblem }) => hasNewProblem)
     }
   } catch (error) {
     problem = error.message
-    after = await runScriptsOf(trial) // Claude may have changed something before it failed
+    after = null // Claude may have changed something before it failed
+    await removeTemporaryCode(trial.copy)
   }
   return {
-    after,
+    after: after ?? (await runScriptsOf(trial)),
     places: [...places.values()],
     remarks: [...remarks, ...notes],
     setBack: [...setBack.values()],
@@ -126,7 +131,6 @@ async function runScriptsOf({ copy, before }) {
   printProgress('Running the scripts of the project…')
   const results = await runScriptsAgain(before, copy.folder, printScript)
   await ignoreNewFiles(copy)
-  await removeTemporaryCode(copy)
   await acceptChanges(copy) // Scripts can also change files that were there before, like a formatter does
   return results
 }
