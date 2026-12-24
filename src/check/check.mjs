@@ -6,7 +6,7 @@ import { collectReleaseNotes } from '../changes/release-notes.mjs'
 import { describeFiles, findImportLines } from '../project/source-files.mjs'
 import { describeResult, describeTogether } from '../report/report.mjs'
 import { printProgress, printReport } from '../report/terminal.mjs'
-import { mapWithLimit } from '../tools/concurrency.mjs'
+import { createGate, mapWithLimit } from '../tools/concurrency.mjs'
 import { fingerprint } from '../tools/memory.mjs'
 import { createTemporaryFolder } from '../tools/temporary-folder.mjs'
 import { writeBriefing } from './briefing.mjs'
@@ -42,9 +42,8 @@ import { READ_ONLY_PROMPT, systemPrompt, togetherPrompt, upgradesPrompt } from '
  */
 
 const COLLECT_AT_ONCE = 6
-const SUMMARIES_AT_ONCE = 6
+const BRIEFINGS_AT_ONCE = 6
 const UPGRADES_PER_RUN = 6
-const RUNS_AT_ONCE = 4
 
 /**
  * Finds out what the authors of the packages wrote about each upgrade.
@@ -86,26 +85,28 @@ export async function findAffectedCode(results, requirements, projectDir, source
       state: fingerprint([instructions, ...sourceFiles.flatMap(({ path, lines }) => [path, ...lines])]),
     }
     await writeFile(project.systemPromptFile, instructions)
-    /** @type {Ask} */
-    const ask = (prompt, otherFolders) => claude.findAffectedCode(prompt, project, otherFolders)
 
     printProgress('Claude is reading the release notes…')
-    const [briefed] = await Promise.all([
-      mapWithLimit(results, SUMMARIES_AT_ONCE, result => addBriefing(result, claude)),
-      results.length > UPGRADES_PER_RUN && fillCache(ask),
-    ])
-    const [ready, notReady] = [briefed.filter(isReady), briefed.filter(result => !isReady(result))]
-    notReady.forEach(result => printReport(describeResult(result)))
+    const groups = splitIntoGroups(results)
+    const cacheIsFilled = groups.length > 1 ? fillCache(claude, project) : null
+    /** @type {Ask} */
+    const ask = async (prompt, otherFolders) => {
+      await cacheIsFilled
+      return claude.findAffectedCode(prompt, project, otherFolders)
+    }
 
-    const checked = await mapWithLimit(splitIntoGroups(ready), RUNS_AT_ONCE, async group => {
-      const checkedGroup = await checkGroup(group, upgrades, ask)
-      checkedGroup.forEach(result => printReport(describeResult(result)))
-      return checkedGroup
+    // Each group goes on as soon as its own notes are ready
+    const gate = createGate(BRIEFINGS_AT_ONCE)
+    const checkedGroups = groups.map(async group => {
+      const briefed = await Promise.all(group.map(result => gate(() => addBriefing(result, claude))))
+      const checked = await checkGroup(briefed, upgrades, ask)
+      checked.forEach(result => printReport(describeResult(result)))
+      return checked
     })
-    const allResults = [...notReady, ...checked.flat()]
-    const together = await checkTogether(allResults, requirements, ask)
+    const checked = (await Promise.all(checkedGroups)).flat()
+    const together = await checkTogether(checked, requirements, ask)
     printReport(describeTogether(together))
-    return { results: allResults, together }
+    return { results: checked, together }
   } finally {
     await temporary.remove()
   }
@@ -116,10 +117,12 @@ export async function findAffectedCode(results, requirements, projectDir, source
 /**
  * Every run of Claude gets the files of the project. When they are in Claude's cache, they cost a twentieth. But runs
  * that start at the same time cannot use what the others put there, so one run comes first and only reads the files.
- * @param {Ask} ask
+ * @param {ClaudeCode} claude
+ * @param {import('../tools/claude.mjs').Project} project
  */
-async function fillCache(ask) {
-  await ask(READ_ONLY_PROMPT).catch(() => null) // When something is wrong with Claude, the next runs will say it
+async function fillCache(claude, project) {
+  // When something is wrong with Claude, the next runs will say it
+  await claude.findAffectedCode(READ_ONLY_PROMPT, project).catch(() => null)
 }
 
 /**
@@ -137,11 +140,6 @@ async function addBriefing(result, claude) {
   }
 }
 
-/** @param {Result} result */
-function isReady(result) {
-  return result.briefing !== null
-}
-
 /**
  * Splits the upgrades into groups of about the same size. Each group is one run of Claude.
  * @param {Result[]} results
@@ -155,15 +153,18 @@ function splitIntoGroups(results) {
 
 /**
  * Checks some upgrades in one run of Claude. Never throws, so a problem with one group does not stop the others.
- * @param {Result[]} group
+ * @param {Result[]} group  the ones without a briefing stay as they are
  * @param {Upgrade[]} allUpgrades
  * @param {Ask} ask
  * @returns {Promise<Result[]>}
  */
 async function checkGroup(group, allUpgrades, ask) {
-  const upgrades = group.map(({ upgrade }) => upgrade)
   const briefings = group.flatMap(({ briefing }) => briefing ?? [])
+  if (briefings.length === 0) return group
+
+  const upgrades = briefings.map(({ upgrade }) => upgrade)
   const unpacked = briefings.flatMap(briefing => briefing.unpacked ?? [])
+  const update = change => group.map(result => (result.briefing ? { ...result, ...change(result) } : result))
   try {
     printProgress(`Claude is checking the code for ${upgrades.flatMap(namesOf).join(', ')}…`)
     const otherUpgrades = allUpgrades.filter(upgrade => !upgrades.includes(upgrade))
@@ -171,9 +172,9 @@ async function checkGroup(group, allUpgrades, ask) {
       upgradesPrompt(briefings, otherUpgrades),
       unpacked.map(({ root }) => root),
     )
-    return group.map(result => ({ ...result, answer: takePart(answer, result.upgrade, upgrades) }))
+    return update(({ upgrade }) => ({ answer: takePart(answer, upgrade, upgrades) }))
   } catch (error) {
-    return group.map(result => ({ ...result, notChecked: error.message }))
+    return update(() => ({ notChecked: error.message }))
   } finally {
     await Promise.all(unpacked.map(({ remove }) => remove()))
   }

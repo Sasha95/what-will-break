@@ -4,7 +4,7 @@ import { READ_ONLY_PROMPT, summaryPrompt, systemPrompt, togetherPrompt, upgrades
 import { createDependency, createUpgrade } from './helpers.mjs'
 
 /** @type {import('../src/changes/release-notes.mjs').CollectedNotes} */
-const NOTES = { text: '# 19.0.0\nRemoved render', versions: [], guidesText: '', guides: [], missing: [], problem: null }
+const NOTES = { texts: ['# 19.0.0\nRemoved render'], versions: [], guides: [], missing: [], problem: null }
 
 /** @type {import('../src/check/briefing.mjs').Briefing} */
 const REACT = {
@@ -111,10 +111,9 @@ test('texts from outside cannot end the part of the prompt that is marked as dat
 })
 
 test('asks for a short version of long notes', () => {
-  const prompt = summaryPrompt(REACT.upgrade, { ...NOTES, guidesText: 'Use createRoot' })
+  const prompt = summaryPrompt(REACT.upgrade, '# 19.0.0\nRemoved render')
   assert.match(prompt, /\n- react 18\.2\.0 → 19\.1\.0\n/)
-  assert.match(prompt, /<migration_guides>\nUse createRoot\n<\/migration_guides>/)
-  assert.match(prompt, /<release_notes>\n# 19\.0\.0\nRemoved render\n<\/release_notes>$/)
+  assert.match(prompt, /<notes>\n# 19\.0\.0\nRemoved render\n<\/notes>$/)
 })
 
 test('the question about all upgrades has what is already known', () => {

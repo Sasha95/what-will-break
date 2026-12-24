@@ -21,16 +21,15 @@ import { findMigrationGuides } from './migration-guides.mjs'
 /**
  * What the authors of the packages wrote about an upgrade, ready for Claude.
  * @typedef {object} CollectedNotes
- * @property {string} text  the release notes, '' when there are none
+ * @property {string[]} texts  the migration guides and the release notes. Each starts with a heading that names the
+ *   version.
  * @property {Version[]} versions  the releases that the release notes cover
- * @property {string} guidesText  the migration guides, '' when there are none
  * @property {Guide[]} guides
  * @property {Version[]} missing  breaking releases without notes and without a guide
  * @property {string | null} problem  the failed download that made this incomplete: "api.github.com answered HTTP 403"
  */
 
-// Limits in characters. Both texts together are about 80,000 tokens. The model that shortens them costs more when there
-// are over 100,000.
+// Limits in characters. To shorten that much text costs about two cents.
 const NOTES_LIMIT = 130_000
 const BREAKING_RELEASES_LIMIT = 100_000 // the part of it that all breaking releases share
 const OTHER_RELEASE_LIMIT = 15_000 // for each of the other releases
@@ -71,9 +70,10 @@ export async function collectReleaseNotes(upgrade) {
     guides.some(guide => guide.release === release && guide.text !== null)
   const missing = breaking.filter(release => !isDescribed(release))
   const isComplete = notes.length > 0 && missing.length === 0 && repositoryFiles !== null
+  const kept = keepImportantNotes(notes, breaking)
   return {
-    ...fitIntoPrompt(notes, breaking),
-    guidesText: joinGuides(guides),
+    texts: [...textsOfGuides(guides), ...kept.map(note => note.text)],
+    versions: kept.map(note => note.version),
     guides,
     missing,
     problem: isComplete ? null : (problems[0] ?? null),
@@ -113,13 +113,13 @@ function joinSameVersions(notes) {
 }
 
 /**
- * Puts the notes into one text, oldest release first. When there is too much, the breaking releases get their place
- * first, then the minor ones, then the patches.
+ * Chooses which notes Claude gets when there is too much text. The breaking releases get their place first, then the
+ * minor ones, then the patches.
  * @param {ReleaseNote[]} notes
  * @param {Version[]} breaking
- * @returns {{ text: string, versions: Version[] }}
+ * @returns {ReleaseNote[]} the oldest release first
  */
-export function fitIntoPrompt(notes, breaking) {
+export function keepImportantNotes(notes, breaking) {
   const oldestFirst = (a, b) => compareVersions(a.version, b.version)
   const isBreaking = note => breaking.some(version => compareVersions(version, note.version) === 0)
   const isPatch = note => note.version[2] > 0
@@ -140,18 +140,15 @@ export function fitIntoPrompt(notes, breaking) {
     room -= note.text.length
   }
 
-  kept.sort(oldestFirst)
-  return { text: kept.map(note => note.text).join('\n\n'), versions: kept.map(note => note.version) }
+  return kept.sort(oldestFirst)
 }
 
 /** @param {Guide[]} guides */
-function joinGuides(guides) {
+function textsOfGuides(guides) {
   const readable = guides.flatMap(({ release, address, text }) =>
     text === null ? [] : { text: `# Migration guide for ${formatVersion(release)}, from ${address}\n\n${text}` },
   )
-  return shortenTogether(readable, GUIDES_LIMIT)
-    .map(guide => guide.text)
-    .join('\n\n')
+  return shortenTogether(readable, GUIDES_LIMIT).map(({ text }) => text)
 }
 
 /**

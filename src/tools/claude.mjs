@@ -6,6 +6,7 @@
 import { execFile } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { relative, resolve } from 'node:path'
+import { createGate } from './concurrency.mjs'
 import { readTextInside, SECRET_FILES } from './files.mjs'
 import { findAnswer, fingerprint, keepAnswer } from './memory.mjs'
 import { onExit } from './on-exit.mjs'
@@ -52,6 +53,7 @@ import { onExit } from './on-exit.mjs'
  */
 
 const TIMEOUT_MINUTES = 20
+const RUNS_AT_ONCE = 8
 
 const ALWAYS = [
   ['--print'], // answer once and exit
@@ -89,6 +91,7 @@ export class ClaudeCode {
   cost = 0
   /** How many answers were known from an earlier run, and cost nothing */
   knownAnswers = 0
+  #gate = createGate(RUNS_AT_ONCE)
   #asksAgain
 
   /** @param {boolean} [asksAgain]  whether to ask also when the answer is known from an earlier run */
@@ -157,13 +160,22 @@ export class ClaudeCode {
   }
 
   /**
-   * Runs Claude Code once.
+   * Runs Claude Code once, as soon as there are not too many other runs.
    * @param {string} prompt
    * @param {string} folder
    * @param {string[]} args
    * @returns {Promise<{ result: string, structured_output: any }>}
    */
   #run(prompt, folder, args) {
+    return this.#gate(() => this.#start(prompt, folder, args))
+  }
+
+  /**
+   * @param {string} prompt
+   * @param {string} folder
+   * @param {string[]} args
+   */
+  #start(prompt, folder, args) {
     // Without CLAUDECODE it also starts from inside a Claude Code session. It has no use for the GitHub token.
     const { CLAUDECODE, GITHUB_TOKEN, ...env } = process.env
     env.FORCE_PROMPT_CACHING_5M = '1' // A run takes minutes, so it does not need the cache that is kept for an hour
