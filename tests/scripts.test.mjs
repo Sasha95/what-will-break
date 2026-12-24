@@ -46,6 +46,31 @@ test('chooses the scripts that check something, and builds first', async () => {
   assert.deepEqual(await namesOfChosen([createPackage({ test: 'echo "Error: no test specified" && exit 1' })]), [])
 })
 
+test('leaves out a script that only runs others which are chosen too', async () => {
+  const scripts = {
+    test: 'npm run lint && npm run unit && npm run types',
+    lint: 'xo',
+    unit: 'ava',
+    types: 'tsc',
+    build: 'run-p check:types "build:only {@}" --',
+    'build:only': 'vite build',
+    'check:types': 'vue-tsc --build',
+    check: 'npm run lint && node check.js',
+    'check:all': 'yarn generate && yarn unit',
+  }
+  assert.deepEqual(await namesOfChosen([createPackage(scripts)]), [
+    'build:only',
+    'lint',
+    'unit',
+    'types',
+    'check:types',
+    'check',
+    'check:all',
+  ])
+  assert.deepEqual(await namesOfChosen([createPackage(scripts)], ['test']), ['test'])
+  assert.deepEqual(await namesOfChosen([createPackage({ test: 'pnpm run -r test', lint: 'xo' })]), ['test', 'lint'])
+})
+
 test('knows which script repairs what another one finds', async () => {
   const scripts = {
     lint: 'next lint',
@@ -114,13 +139,16 @@ test('sees a new problem also in a script that failed before', async t => {
   const run = async (before, after) => {
     const project = { files: { 'problems.txt': before }, command: printsProblems, change: { 'problems.txt': after } }
     const result = await runTwice(t, project)
-    return [result.after.hasPassed, result.after.hasNewProblem]
+    const { hasPassed, failedBefore, hasNewProblem } = result.after
+    return { hasPassed, failedBefore, hasNewProblem }
   }
-  assert.deepEqual(await run('', ''), [true, false])
-  assert.deepEqual(await run('', '1:1 no-undef\n'), [false, true])
-  assert.deepEqual(await run('1:1 no-undef\n', '7:3 no-undef\n'), [false, false]) // Only the line has moved
-  assert.deepEqual(await run('1:1 no-undef\n', '1:1 no-undef\n1:1 no-var\n'), [false, true])
-  assert.deepEqual(await run('1:1 no-undef\n', ''), [true, false])
+  const passes = { hasPassed: true, hasNewProblem: false }
+  const failsAsBefore = { hasPassed: false, failedBefore: true, hasNewProblem: false }
+  assert.deepEqual(await run('', ''), { ...passes, failedBefore: false })
+  assert.deepEqual(await run('1:1 no-undef\n', ''), { ...passes, failedBefore: true })
+  assert.deepEqual(await run('1:1 no-undef\n', '7:3 no-undef\n'), failsAsBefore) // Only the line has moved
+  assert.deepEqual(await run('1:1 no-undef\n', '1:1 no-undef\n1:1 no-var\n'), { ...failsAsBefore, hasNewProblem: true })
+  assert.deepEqual(await run('', '1:1 no-undef\n'), { hasPassed: false, failedBefore: false, hasNewProblem: true })
 })
 
 test('lets the fixer of the project repair what it can', async t => {

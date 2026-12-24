@@ -21,7 +21,8 @@ import { runCommand } from './commands.mjs'
  *
  * @typedef {object} ScriptFacts
  * @property {Script} script
- * @property {boolean} hasNewProblem  whether it fails, and in another way than before the upgrade
+ * @property {boolean} failedBefore  whether it failed already before the upgrade
+ * @property {boolean} hasNewProblem  whether it fails now, and did not do that before in the same way
  * @property {boolean} hasUsedFixer  whether the fixer has changed the code
  */
 
@@ -38,6 +39,9 @@ const NAMES_TO_AVOID = /\b(watch|dev|serve|start|fix|write|update|staged|cov|cov
 const COMMANDS_TO_AVOID =
   /--watch|--write|\b(prettier|tsc)\b.* -w\b|\b(nodemon|playwright|cypress|e2e|docker|no test specified)\b/
 
+// The words around the names in a command that only runs other scripts: "npm run lint && npm run unit"
+const RUNS_SCRIPTS = /^(npm|pnpm|yarn|bun|run|npm-run-all|run-s|run-p|&&|--|--parallel|\{@\})$/
+
 const MAX_SECONDS = 10 * 60
 
 /**
@@ -53,18 +57,19 @@ export async function chooseScripts(packages, wantedNames, manager, projectFolde
   if (unknown.length > 0) throw new Error(`no such script in package.json: ${unknown.join(', ')}`)
 
   /** @param {ProjectPackage} projectPackage */
-  const scriptsOf = ({ folder, scripts }) =>
-    Object.entries(scripts)
-      .filter(([name, command]) => (wantedNames.length > 0 ? wantedNames.includes(name) : isUseful(name, command)))
-      .map(([name]) => {
-        const fixer = findFixer(name, scripts)
-        return {
-          name: folder === '' ? name : `${name} (${folder})`,
-          command: [...manager.runScript, name],
-          fixer: fixer ? [...manager.runScript, fixer] : null,
-          folder,
-        }
-      })
+  const scriptsOf = ({ folder, scripts }) => {
+    const wanted = Object.keys(scripts).filter(name => wantedNames.includes(name))
+    const names = wantedNames.length > 0 ? wanted : findUsefulScripts(scripts)
+    return names.map(name => {
+      const fixer = findFixer(name, scripts)
+      return {
+        name: folder === '' ? name : `${name} (${folder})`,
+        command: [...manager.runScript, name],
+        fixer: fixer ? [...manager.runScript, fixer] : null,
+        folder,
+      }
+    })
+  }
 
   const [main, ...others] = packages
   const mainScripts = scriptsOf(main) // In a monorepo, these usually run the scripts of the other packages
@@ -73,6 +78,29 @@ export async function chooseScripts(packages, wantedNames, manager, projectFolde
     scripts.push({ name: 'tsc --noEmit', command: [...manager.runProgram, 'tsc', '--noEmit'], fixer: null, folder: '' })
   }
   return [...scripts.filter(({ name }) => BUILDS.test(name)), ...scripts.filter(({ name }) => !BUILDS.test(name))]
+}
+
+/**
+ * The names of the scripts that tell whether the project works.
+ * @param {Record<string, string>} scripts
+ */
+function findUsefulScripts(scripts) {
+  const useful = Object.keys(scripts).filter(name => isUseful(name, scripts[name]))
+  return useful.filter(name => {
+    const others = useful.filter(other => other !== name)
+    return !onlyRunsOthers(scripts[name], others)
+  })
+}
+
+/**
+ * Whether a command does nothing but run other useful scripts. Then these are enough, and they tell better what fails.
+ * @param {string} command
+ * @param {string[]} others  the names of the other scripts
+ */
+function onlyRunsOthers(command, others) {
+  const words = command.replace(/["']/g, '').split(/\s+/)
+  const names = words.filter(word => !RUNS_SCRIPTS.test(word))
+  return names.length > 0 && names.length < words.length && names.every(name => others.includes(name))
 }
 
 /**
@@ -120,7 +148,7 @@ export async function runScripts(scripts, projectFolder, onResult) {
   const results = []
   for (const script of scripts) {
     const ended = await runCommand(script.command, join(projectFolder, script.folder), MAX_SECONDS)
-    const result = { ...ended, script, hasNewProblem: false, hasUsedFixer: false }
+    const result = { ...ended, script, failedBefore: false, hasNewProblem: false, hasUsedFixer: false }
     results.push(result)
     onResult(result)
   }
@@ -148,7 +176,13 @@ export async function runScriptsAgain(before, projectFolder, onResult) {
       await run(script.fixer)
       ended = await run(script.command)
     }
-    const result = { ...ended, script, hasNewProblem: hasNewProblem(ended, resultBefore), hasUsedFixer: usesFixer }
+    const result = {
+      ...ended,
+      script,
+      failedBefore: !resultBefore.hasPassed,
+      hasNewProblem: hasNewProblem(ended, resultBefore),
+      hasUsedFixer: usesFixer,
+    }
     results.push(result)
     onResult(result)
   }

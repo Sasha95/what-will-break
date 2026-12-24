@@ -197,9 +197,10 @@ export function describeTrial({ after, places, remarks, setBack, silencedChecks,
   const blocks = [heading('The upgrade in a copy of the project')]
   if (problem) blocks.push({ type: 'output', title: 'Not finished:', output: problem })
   if (facts.length > 0) blocks.push(text(...facts))
-  for (const { script, output } of failing) {
+  for (const { script, failedBefore, output } of failing) {
+    const how = failedBefore ? 'Fails in another way than before the upgrade' : 'Fails with the new versions'
     const end = output.split('\n').slice(-LAST_LINES).join('\n')
-    blocks.push({ type: 'output', title: `Fails with the new versions: ${script.name}`, output: end })
+    blocks.push({ type: 'output', title: `${how}: ${script.name}`, output: end })
   }
   if (setBack.length > 0) {
     const items = setBack.map(({ dependency, latest, reason }) => describeOlderVersion(dependency, latest, reason))
