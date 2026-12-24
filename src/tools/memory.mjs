@@ -50,7 +50,8 @@ export async function keepAnswer(question, answer) {
 export async function forgetOldAnswers() {
   const names = await readdir(cacheFolder()).catch(() => [])
   for (const file of names.map(name => join(cacheFolder(), name))) {
-    if (await isTooOld(file)) await rm(file)
+    const canGo = await isTooOld(file).catch(() => false) // Another run may just have deleted it
+    if (canGo) await rm(file, { force: true })
   }
 }
 

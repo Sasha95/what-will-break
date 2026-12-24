@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readdir, utimes, writeFile } from 'node:fs/promises'
+import { readdir, symlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { findAnswer, fingerprint, forgetOldAnswers, keepAnswer } from '../src/tools/memory.mjs'
@@ -28,6 +28,14 @@ test('keeps answers for a day', async t => {
   assert.equal(await findAnswer('q1'), null)
   await forgetOldAnswers()
   assert.deepEqual(await readdir(cache), ['q2.json'])
+})
+
+test('is not disturbed by another run that deletes old answers too', async t => {
+  const cache = await createCache(t)
+  await keepAnswer('q1', 'yes')
+  await symlink('nowhere', join(cache, 'q2.json')) // It is in the list, but it cannot be found any more
+  await forgetOldAnswers()
+  assert.equal(await findAnswer('q1'), 'yes')
 })
 
 test('works without a cache folder', async t => {

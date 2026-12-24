@@ -32,7 +32,6 @@ export async function runWithTemporaryCode({ copy, before }, failures) {
   const beforeThem = before.filter(({ script }) => scripts.includes(script))
   const results = await runScriptsAgain(beforeThem, copy, printScript)
   await removeTemporaryCode(copy)
-  await acceptChanges(copy)
   return results.filter(({ hasNewProblem }) => hasNewProblem)
 }
 
@@ -43,6 +42,7 @@ export async function removeTemporaryCode(copy) {
     if (rest.trim() === '') await rm(path)
     else await writeFile(path, rest)
   }
+  await acceptChanges(copy)
 }
 
 /** @param {ProjectCopy} copy */

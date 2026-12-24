@@ -254,6 +254,7 @@ test('keeps what Claude has changed before it failed', async t => {
     ],
   })
   assert.equal(result.problem, 'Claude Code failed: usage limit reached')
+  assert.deepEqual(result.changedByScripts, []) // It was not a script that took the temporary code out
   assert.equal(result.after[0].output, 'findDOMNode is not a function')
   assert.equal(git(project, 'show', `${result.branch}:index.js`), '// The app\ncreateRoot(app)\nfindDOMNode(app)')
 })
