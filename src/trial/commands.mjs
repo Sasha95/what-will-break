@@ -1,6 +1,7 @@
 // Runs commands in the copy of the project: the package manager, and the scripts of the project.
 
 import { spawn } from 'node:child_process'
+import { basename, delimiter, dirname, relative } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 
 /**
@@ -69,18 +70,35 @@ function stopGroup(pid) {
   }
 }
 
-/** The user's environment, without the keys of this tool: neither the packages nor the scripts need them */
+/**
+ * The user's environment, without what is only meant for this tool: its keys, because neither the packages nor the
+ * scripts need them, and what npx has set to start it.
+ */
 function environment() {
-  const { FORCE_COLOR, GITHUB_TOKEN, ...env } = process.env
+  const { FORCE_COLOR, GITHUB_TOKEN, npm_config_package, PATH, ...env } = process.env
   for (const name of Object.keys(env)) {
     if (/^(ANTHROPIC|CLAUDE)/.test(name)) delete env[name]
   }
   return {
     ...env,
+    PATH: PATH.split(delimiter)
+      .filter(path => !belongsToOriginal(path))
+      .join(delimiter),
     CI: 'true', // Test runners end by themselves then, instead of waiting for changes
     NO_COLOR: '1',
     HUSKY: '0', // No git hooks
   }
+}
+
+/**
+ * npx puts the programs of the original project into PATH: "node_modules/.bin" of its folder and of all folders above.
+ * They would hide that a program is missing in the copy.
+ * @param {string} path
+ */
+function belongsToOriginal(path) {
+  if (basename(path) !== '.bin') return false
+  const projectFolder = dirname(dirname(path))
+  return !relative(projectFolder, process.cwd()).startsWith('..')
 }
 
 /**

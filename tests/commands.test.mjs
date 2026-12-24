@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { cutMiddle, runCommand } from '../src/trial/commands.mjs'
@@ -54,6 +54,14 @@ test('gives no tokens to the commands, and tells them that nobody is watching', 
     'const { env } = process; console.log(env.CI, env.GITHUB_TOKEN, env.ANTHROPIC_API_KEY, env.CLAUDECODE)',
   )
   assert.equal(output, 'true undefined undefined undefined')
+})
+
+test('does not find the programs of the original project, where npx has started this tool', async t => {
+  const npxPath = [join(process.cwd(), 'node_modules', '.bin'), '/node_modules/.bin', '/other/node_modules/.bin']
+  setVariable(t, 'PATH', [...npxPath, '/usr/bin'].join(delimiter))
+  setVariable(t, 'npm_config_package', 'what-will-break')
+  const { output } = await runNode('console.log(process.env.PATH, process.env.npm_config_package)')
+  assert.equal(output, `/other/node_modules/.bin${delimiter}/usr/bin undefined`)
 })
 
 test('leaves out the middle of a long text', () => {

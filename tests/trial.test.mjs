@@ -38,19 +38,21 @@ const PROJECT = {
  * @param {object} setup
  * @param {string[]} [setup.args]  the options on the command line
  * @param {Record<string, string | object>} [setup.files]  files that are different in the project
+ * @param {import('../src/dependencies.mjs').Manifest} [setup.manifest]  the package.json of the new react
  * @param {Partial<import('../src/claude.mjs').Place>[]} [setup.knownPlaces]
  * @param {((folder: string) => Promise<object | void>)[]} setup.claude  what Claude does when it is asked for the first
  *   time, for the second time and so on
  */
-async function tryUpgrade(t, { args = ['--try'], files = {}, knownPlaces = [], claude }) {
+async function tryUpgrade(t, { args = ['--try'], files = {}, manifest, knownPlaces = [], claude }) {
   await installFakeNpm(t)
   mockDownloads(t, {
     [`${SEARCH}popular`]: { objects: [{ package: { name: 'popular' }, downloads: { weekly: 50_000 } }] },
   })
-  t.mock.method(console, 'error', () => {})
+  let progress = ''
+  t.mock.method(console, 'error', text => (progress += `${text}\n`))
   const project = await createRepository(t, { ...PROJECT, ...files })
   const packages = await readPackages(currentFiles(project))
-  const dependencies = [createDependency('react', '18.2.0', '19.1.0')]
+  const dependencies = [createDependency('react', '18.2.0', '19.1.0', manifest)]
   const trial = await prepareTrial(project, packages, dependencies, readOptions(args))
   t.after(trial.copy.remove)
 
@@ -67,7 +69,7 @@ async function tryUpgrade(t, { args = ['--try'], files = {}, knownPlaces = [], c
   const known = { places: knownPlaces.map(place => ({ ...PLACE, ...place })), remarks: [], leftOut: [] }
   const together = { conflicts: [], node: null, answer: known, notChecked: null }
   const result = await runTrial(trial, [], together, /** @type {any} */ (fakeClaude))
-  return { project, copy: trial.copy, prompts, result }
+  return { project, copy: trial.copy, prompts, progress, result }
 }
 
 const PLACE = {
@@ -116,7 +118,7 @@ test('changes the known places, then what the tests show, and puts it into a bra
     prompts[0],
     /<known_places>\nindex\.js:2 render\nPackage: react\nWhat is different: It is gone\.\nFix: createRoot\n/,
   )
-  assert.match(prompts[1], /these scripts of the project fail: test\./)
+  assert.match(prompts[1], /these scripts of the project fail with Node [\d.]+: test\./)
   assert.match(prompts[1], /<output>\n\$ npm run test\nfindDOMNode is not a function\n<\/output>/)
   assert.match(prompts[1], /<known_places>\nindex\.js:2 render\n<\/known_places>/)
 
@@ -230,6 +232,17 @@ test('says it when the project or the new versions cannot be installed', async t
   await assert.rejects(tryUpgrade(t, { files: { 'package.json': broken }, claude: [] }), {
     message: 'the project cannot be installed as it is now: npm error code E404',
   })
+})
+
+test('warns when Node is too old, or when the lock file changes even without the upgrade', async t => {
+  const unlucky = await tryUpgrade(t, { manifest: { engines: { node: '>=99' } }, claude: [] })
+  assert.match(unlucky.progress, /Careful: the new versions need Node 99\.0\.0, and this is [\d.]+\./)
+  assert.match(unlucky.progress, /Careful: installing changes package-lock\.json even without the upgrade\./)
+
+  const upToDate = JSON.stringify({ versions: { react: '^18.2.0' } }) // What the stand-in for npm writes
+  const files = { 'package-lock.json': upToDate }
+  const lucky = await tryUpgrade(t, { files, manifest: { engines: { node: '>=18' } }, claude: [] })
+  assert.doesNotMatch(lucky.progress, /Careful/)
 })
 
 test('refuses wanted versions that do not fit the others', async t => {

@@ -10,7 +10,7 @@ const TIMEOUT_SECONDS = 20
  * @returns {Promise<string | null>}
  */
 export function fetchText(url, headers) {
-  return download(url, headers, response => response.text())
+  return download(url, { headers }, response => response.text())
 }
 
 /**
@@ -39,24 +39,34 @@ export function fetchBytes(url) {
 }
 
 /**
- * @template Body
+ * When a file was put on a server, without downloading it. Null when the server does not say.
  * @param {string} url
- * @param {Record<string, string> | undefined} headers
- * @param {(response: Response) => Promise<Body>} readBody
- * @returns {Promise<Body | null>}
+ * @returns {Promise<Date | null>}
  */
-async function download(url, headers, readBody) {
+export async function fetchDate(url) {
+  const date = await download(url, { method: 'HEAD' }, async response => response.headers.get('last-modified'))
+  return date ? new Date(date) : null
+}
+
+/**
+ * @template Result
+ * @param {string} url
+ * @param {RequestInit} request
+ * @param {(response: Response) => Promise<Result>} read
+ * @returns {Promise<Result | null>}
+ */
+async function download(url, request, read) {
   const { host } = new URL(url)
   let response
-  let body
+  let result
   try {
-    response = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_SECONDS * 1000) })
-    body = await readBody(response)
+    response = await fetch(url, { ...request, signal: AbortSignal.timeout(TIMEOUT_SECONDS * 1000) })
+    result = await read(response)
   } catch (error) {
     const tookTooLong = error.name === 'TimeoutError'
     throw new Error(tookTooLong ? `${host} did not answer in ${TIMEOUT_SECONDS} seconds` : `could not reach ${host}`)
   }
   if (response.status === 404) return null
   if (!response.ok) throw new Error(`${host} answered HTTP ${response.status}`)
-  return body
+  return result
 }

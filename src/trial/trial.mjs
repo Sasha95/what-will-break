@@ -2,8 +2,8 @@
 // the scripts of the project before and after.
 
 import * as report from '../report.mjs'
-import { findConflicts } from '../requirements.mjs'
-import { compareVersions } from '../versions.mjs'
+import { findConflicts, neededNodeVersion } from '../requirements.mjs'
+import { compareVersions, formatVersion, parseVersion } from '../versions.mjs'
 import { cutMiddle } from './commands.mjs'
 import { writeNewVersions } from './new-versions.mjs'
 import { findPackageManager, installPackages } from './package-manager.mjs'
@@ -61,7 +61,9 @@ const MAX_OUTPUT_IN_ERROR = 3_000 // characters
  * @returns {Promise<Trial>}
  */
 export async function prepareTrial(projectDir, packages, dependencies, { requests, scripts: names, keepsResult }) {
+  if (process.platform === 'win32') throw new Error('--try and --fix work on Windows only inside of WSL')
   if (requests.size > 0) await refuseConflicts(dependencies)
+  warnAboutNode(dependencies)
 
   report.printProgress('Copying the project…')
   const copy = await projectCopy.copyProject(projectDir, !keepsResult)
@@ -70,6 +72,7 @@ export async function prepareTrial(projectDir, packages, dependencies, { request
     const scripts = await chooseScripts(packages, names, manager, copy.folder)
     report.printProgress('Installing its packages in the copy…')
     const { ignoredPeers } = await install(manager, 'the project cannot be installed as it is now')
+    await warnAboutLockFile(copy)
 
     report.printProgress('Running its scripts before the upgrade…')
     const before = await runScripts(scripts, copy.folder, report.printScript)
@@ -95,6 +98,27 @@ async function refuseConflicts(dependencies) {
   if (needs.length === 0) return
   const reasons = needs.map(({ by, dependency, range }) => `${by.name} needs ${dependency.name} ${range}`)
   throw new Error(`these versions do not fit together: ${reasons.join('; ')}. Name all packages that belong together.`)
+}
+
+/** @param {Dependency[]} dependencies */
+function warnAboutNode(dependencies) {
+  const needed = neededNodeVersion(dependencies)
+  if (!needed || compareVersions(parseVersion(process.version), needed.version) >= 0) return
+  report.printProgress(
+    `Careful: the new versions need Node ${formatVersion(needed.version)}, and this is ${process.versions.node}. Scripts can fail just because of that.`,
+  )
+}
+
+/**
+ * Tells when the new branch will have more changes in the lock file than the upgrade needs.
+ * @param {import('./project-copy.mjs').ProjectCopy} copy  right after the packages were installed
+ */
+async function warnAboutLockFile(copy) {
+  const changed = await projectCopy.listChangedFiles({ ...copy, folder: copy.topFolder })
+  if (changed.length === 0) return
+  report.printProgress(
+    `Careful: installing changes ${changed.join(', ')} even without the upgrade. Another version of the package manager may have written it.`,
+  )
 }
 
 /** @param {ScriptResult[]} before */

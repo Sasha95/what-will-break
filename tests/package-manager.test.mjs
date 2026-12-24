@@ -8,7 +8,7 @@ import { createFolder, setVariable } from './helpers.mjs'
 test('finds the package manager by its lock file', async t => {
   const cases = {
     'package-lock.json': ['{}', 'npm install --no-audit --no-fund'],
-    'pnpm-lock.yaml': ['', 'pnpm install --no-frozen-lockfile'],
+    'pnpm-lock.yaml': ['', 'pnpm install --no-frozen-lockfile --config.strictDepBuilds=false'],
     'bun.lock': ['{}', 'bun install'],
     'yarn.lock': ['# yarn lockfile v1\n', 'yarn install --non-interactive'],
   }

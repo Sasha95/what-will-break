@@ -19,7 +19,8 @@ const MANAGERS = {
     runProgram: ['npx', '--no-install'],
   },
   pnpm: {
-    install: ['pnpm', 'install', '--no-frozen-lockfile'],
+    // Since version 11 it fails when nobody has decided yet whether a package may run its install script. Now it warns.
+    install: ['pnpm', 'install', '--no-frozen-lockfile', '--config.strictDepBuilds=false'],
     runScript: ['pnpm', 'run'],
     runProgram: ['pnpm', 'exec'],
   },

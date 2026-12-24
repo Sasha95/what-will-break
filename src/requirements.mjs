@@ -1,7 +1,7 @@
 // Do the new versions fit together? npm knows it: every package names the versions of Node and of other packages (its
 // peer dependencies) that it works with. So this needs neither release notes nor Claude.
 
-import { fetchManifest, fetchPublishedManifests, fetchPublishedVersions } from './npm.mjs'
+import { fetchManifest, fetchPublishedManifests, fetchPublishedVersions, findNewest } from './npm.mjs'
 import { typedPackageOf } from './upgrades.mjs'
 import { allows, lowerLimits, lowestVersionForAll } from './version-ranges.mjs'
 import { compareVersions } from './versions.mjs'
@@ -78,10 +78,7 @@ async function withOlderVersion(dependency, isSuitable) {
   const older = published.filter(
     ({ version }) => compareVersions(version, current) >= 0 && compareVersions(version, target) < 0,
   )
-  const newest = older
-    .filter(isSuitable)
-    .sort((a, b) => compareVersions(a.version, b.version))
-    .at(-1)
+  const newest = await findNewest(older.filter(isSuitable))
   if (!newest) return null
 
   const manifest = (await fetchManifest(name, newest.version).catch(() => null)) ?? newest.manifest

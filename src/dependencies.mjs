@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { githubRepository } from './github.mjs'
-import { fetchManifestFor } from './npm.mjs'
+import { fetchLatestManifest, fetchManifestFor } from './npm.mjs'
 import { allows, lowestAllowedVersion } from './version-ranges.mjs'
 import { compareVersions, formatVersion, isPreRelease, parseVersion } from './versions.mjs'
 
@@ -190,7 +190,9 @@ export async function lookUp({ name, usedIn, current, wanted, skipped }) {
   const isLatest = wanted === 'latest'
   let manifest
   try {
-    manifest = await fetchManifestFor(name, wanted ?? formatVersion(current))
+    manifest = isLatest
+      ? await fetchLatestManifest(name)
+      : await fetchManifestFor(name, wanted ?? formatVersion(current))
   } catch (error) {
     return { name, failed: error.message }
   }

@@ -1,10 +1,12 @@
 // The whole tool, from the command line to the report. Only the network and Claude Code are replaced.
 
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { access, writeFile } from 'node:fs/promises'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { access, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { main } from '../src/main.mjs'
 import {
@@ -423,16 +425,17 @@ test('explains wrong usage', async t => {
   assert.equal(unknownPackage.exitCode, 2)
 })
 
+const COMMAND = fileURLToPath(new URL('../what-will-break.mjs', import.meta.url))
+
 test('the command starts and shows its help', () => {
-  const command = fileURLToPath(new URL('../what-will-break.mjs', import.meta.url))
-  assert.match(execFileSync(process.execPath, [command, '--help'], { encoding: 'utf8' }), /^Usage: what-will-break/)
+  assert.match(execFileSync(process.execPath, [COMMAND, '--help'], { encoding: 'utf8' }), /^Usage: what-will-break/)
 })
 
 /** The same project, with a test that fails when the code still uses what React 19 has removed */
 const TESTED_PROJECT = {
   ...PROJECT,
   'package.json': { dependencies: { react: '^18.2.0', 'react-dom': '^18.2.0' }, scripts: { test: 'node test.js' } },
-  'package-lock.json': '{}',
+  'package-lock.json': { versions: { react: '^18.2.0', 'react-dom': '^18.2.0' } }, // What the stand-in for npm writes
   'test.js': `
     const { readFileSync } = require('node:fs')
     const hasReact19 = readFileSync('package.json', 'utf8').includes('^19')
@@ -494,4 +497,33 @@ test('--try shows what still fails, and leaves the project alone', async t => {
     execFileSync('git', ['branch', '--format=%(refname:short)'], { cwd: project, encoding: 'utf8' }),
     'main\n',
   )
+})
+
+test('Ctrl+C stops the scripts and removes the copy', async t => {
+  await installFakeNpm(t)
+  const notes = join(await createFolder(t, { 'signs-of-life.txt': '' }), 'signs-of-life.txt')
+  const project = await createRepository(t, {
+    ...TESTED_PROJECT,
+    'test.js': `setInterval(() => require('node:fs').appendFileSync(${JSON.stringify(notes)}, __dirname + ','), 10)`,
+  })
+  const answers = `const answers = ${JSON.stringify(DOWNLOADS)}
+    globalThis.fetch = async address => new Response(JSON.stringify(answers[address]))`
+  const downloads = `data:text/javascript,${encodeURIComponent(answers)}`
+  const child = spawn(process.execPath, ['--import', downloads, COMMAND, '--try'], { cwd: project })
+  const ended = once(child, 'exit')
+
+  let written = ''
+  while (written === '') {
+    await wait(50)
+    written = await readFile(notes, 'utf8')
+  }
+  child.kill('SIGINT')
+  assert.deepEqual(await ended, [130, null])
+
+  written = await readFile(notes, 'utf8')
+  const [copy] = written.split(',')
+  assert.notEqual(copy, project)
+  await assert.rejects(access(copy))
+  await wait(200)
+  assert.equal(await readFile(notes, 'utf8'), written)
 })

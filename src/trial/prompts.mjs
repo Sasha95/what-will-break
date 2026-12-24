@@ -59,7 +59,7 @@ export function repairPrompt(upgraded, failures, before, places, remarks) {
     `These packages were upgraded:
 ${listDependencies(upgraded)}`,
 
-    `The code was changed for that in the places in known_places. But these scripts of the project fail: ${listScripts(failures)}. Find the cause of each failure in their output, and repair it. When the same problem occurs in other places too, repair it there as well. When a failure has nothing to do with the upgrade, or when a person has to decide what to do, change nothing for it and explain it in remarks.`,
+    `The code was changed for that in the places in known_places. But these scripts of the project fail with Node ${process.versions.node}: ${listScripts(failures)}. Find the cause of each failure in their output, and repair it. When the same problem occurs in other places too, repair it there as well. When a failure has nothing to do with the upgrade, or when a person has to decide what to do, change nothing for it and explain it in remarks.`,
 
     failedBefore.length > 0 &&
       `Before the upgrade, there were problems already in ${listScripts(failedBefore)}. output_before shows them. Leave these as they are, and repair only what is new.`,

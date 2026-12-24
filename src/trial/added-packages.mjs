@@ -2,7 +2,7 @@
 
 import { readFile, writeFile } from 'node:fs/promises'
 import { isFromNpm } from '../dependencies.mjs'
-import { fetchManifestFor, fetchWeeklyDownloads } from '../npm.mjs'
+import { fetchLatestManifest, fetchWeeklyDownloads } from '../npm.mjs'
 import { cutMiddle } from './commands.mjs'
 import { formatLike } from './new-versions.mjs'
 import { installPackages } from './package-manager.mjs'
@@ -71,7 +71,7 @@ async function reviewPackageJson(path, before) {
         delete list[name]
         refused.push(name)
       } else if (range === 'latest' || !isFromNpm(range)) {
-        const { version } = await fetchManifestFor(name, 'latest')
+        const { version } = await fetchLatestManifest(name)
         list[name] = `^${version}`
       }
     }
