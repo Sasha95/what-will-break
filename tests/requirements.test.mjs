@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { findConflicts, findFittingVersions, neededNodeVersion } from '../src/requirements.mjs'
-import { formatVersion } from '../src/versions.mjs'
+import { findConflicts, findFittingVersions, neededNodeVersion } from '../src/upgrades/requirements.mjs'
+import { formatVersion } from '../src/upgrades/versions.mjs'
 import { createDependency, mockDownloads, published } from './helpers.mjs'
 
 const addressOf = name => `https://registry.npmjs.org/${name}`

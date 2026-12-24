@@ -2,8 +2,8 @@
 
 import { compareVersions, isBreakingUpgrade } from './versions.mjs'
 
-/** @typedef {import('./versions.mjs').Version} Version */
 /** @typedef {import('./dependencies.mjs').Dependency} Dependency */
+/** @typedef {import('./versions.mjs').Version} Version */
 
 /**
  * A breaking upgrade to check. Packages that are released together, like react and react-dom, form one upgrade, and so

@@ -2,13 +2,13 @@
 
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { githubRepository } from './github.mjs'
-import { fetchLatestManifest, fetchManifestFor } from './npm.mjs'
+import { githubRepository } from '../tools/github.mjs'
+import { fetchLatestManifest, fetchManifestFor } from '../tools/npm.mjs'
 import { allows, lowestAllowedVersion } from './version-ranges.mjs'
 import { compareVersions, formatVersion, isPreRelease, parseVersion } from './versions.mjs'
 
+/** @typedef {import('../project/project.mjs').ProjectPackage} ProjectPackage */
 /** @typedef {import('./versions.mjs').Version} Version */
-/** @typedef {import('./project.mjs').ProjectPackage} ProjectPackage */
 
 /**
  * A dependency, before npm was asked about it.

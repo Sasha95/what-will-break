@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { ClaudeCode } from '../src/claude.mjs'
+import { ClaudeCode } from '../src/tools/claude.mjs'
 import { claudeAnswer, createFolder, installFakeClaude, setVariable } from './helpers.mjs'
 
 /** Creates a project with one file of three lines, src/main.js, and a system prompt */

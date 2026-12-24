@@ -1,8 +1,8 @@
 // Claude may add packages to package.json and remove them. This checks what it did, and installs it.
 
 import { readFile, writeFile } from 'node:fs/promises'
-import { isFromNpm } from '../dependencies.mjs'
-import { fetchLatestManifest, fetchWeeklyDownloads } from '../npm.mjs'
+import { fetchLatestManifest, fetchWeeklyDownloads } from '../tools/npm.mjs'
+import { isFromNpm } from '../upgrades/dependencies.mjs'
 import { cutMiddle } from './commands.mjs'
 import { formatLike } from './new-versions.mjs'
 import { installPackages } from './package-manager.mjs'

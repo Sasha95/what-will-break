@@ -1,12 +1,12 @@
 // What the user sees in the terminal. The report goes to stdout, progress messages go to stderr.
 
+import { isBreakingUpgrade } from '../upgrades/versions.mjs'
 import { count, describeDependency, describeUpgrade } from './report.mjs'
-import { isBreakingUpgrade } from './versions.mjs'
 
-/** @typedef {import('./dependencies.mjs').Lookup} Lookup */
+/** @typedef {import('../upgrades/dependencies.mjs').Lookup} Lookup */
+/** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
 /** @typedef {import('./report.mjs').Block} Block */
 /** @typedef {import('./report.mjs').PlaceToChange} PlaceToChange */
-/** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
 
 /** @param {string} text */
 export function print(text) {
@@ -62,7 +62,7 @@ function placeToText({ place }) {
  * Tells which upgrades will be checked, and which dependencies will not and why.
  * @param {Upgrade[]} upgrades
  * @param {Lookup[]} lookups
- * @param {import('./options.mjs').Options} options
+ * @param {import('../options.mjs').Options} options
  */
 export function printUpgrades(upgrades, lookups, { requests, since }) {
   for (const { name, skipped, failed } of lookups) {
@@ -87,7 +87,7 @@ export function printUpgrades(upgrades, lookups, { requests, since }) {
 
 /**
  * Tells how a script of the project has ended.
- * @param {import('./trial/scripts.mjs').ScriptResult} result
+ * @param {import('../trial/scripts.mjs').ScriptResult} result
  */
 export function printScript({ script, hasPassed, hasUsedFixer, seconds }) {
   const help = hasUsedFixer ? ` after ${script.fixer.join(' ')}` : ''

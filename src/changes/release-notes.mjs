@@ -1,14 +1,14 @@
 // Step 2: what changed between the current and the latest version?
 
+import { listRepositoryFiles } from '../tools/github.mjs'
+import { fetchPublishedVersions } from '../tools/npm.mjs'
+import { breakingReleases, compareVersions, formatVersion, isSameMinor } from '../upgrades/versions.mjs'
 import { changelogNotes } from './changelog.mjs'
 import { githubReleaseNotes } from './github-releases.mjs'
-import { listRepositoryFiles } from './github.mjs'
 import { findMigrationGuides } from './migration-guides.mjs'
-import { fetchPublishedVersions } from './npm.mjs'
-import { breakingReleases, compareVersions, formatVersion, isSameMinor } from './versions.mjs'
 
-/** @typedef {import('./versions.mjs').Version} Version */
-/** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
+/** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
+/** @typedef {import('../upgrades/versions.mjs').Version} Version */
 /** @typedef {import('./migration-guides.mjs').Guide} Guide */
 
 /**

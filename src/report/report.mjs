@@ -1,17 +1,17 @@
 // What the report says. How it looks is up to terminal.mjs and markdown.mjs.
 
-import { compareVersions, formatVersion } from './versions.mjs'
+import { compareVersions, formatVersion } from '../upgrades/versions.mjs'
 
-/** @typedef {import('./dependencies.mjs').Dependency} Dependency */
-/** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
-/** @typedef {import('./requirements.mjs').HeldBack} HeldBack */
-/** @typedef {import('./claude.mjs').Answer} Answer */
-/** @typedef {import('./claude.mjs').Place} Place */
-/** @typedef {import('./claude.mjs').Remark} Remark */
-/** @typedef {import('./check.mjs').Result} Result */
-/** @typedef {import('./check.mjs').TogetherResult} TogetherResult */
-/** @typedef {import('./trial/repair.mjs').ChangedPlace} ChangedPlace */
-/** @typedef {import('./trial/trial.mjs').TrialResult} TrialResult */
+/** @typedef {import('../check/check.mjs').Result} Result */
+/** @typedef {import('../check/check.mjs').TogetherResult} TogetherResult */
+/** @typedef {import('../tools/claude.mjs').Answer} Answer */
+/** @typedef {import('../tools/claude.mjs').Place} Place */
+/** @typedef {import('../tools/claude.mjs').Remark} Remark */
+/** @typedef {import('../trial/repair.mjs').ChangedPlace} ChangedPlace */
+/** @typedef {import('../trial/trial.mjs').TrialResult} TrialResult */
+/** @typedef {import('../upgrades/dependencies.mjs').Dependency} Dependency */
+/** @typedef {import('../upgrades/requirements.mjs').HeldBack} HeldBack */
+/** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
 
 /**
  * The report is a list of blocks. Every heading begins a new section.

@@ -1,25 +1,25 @@
-// Steps 2 to 4: what changed, which code does it affect, and what breaks when everything is upgraded together?
+// Step 3: which code do the upgrades affect, and what breaks when everything is upgraded together?
 
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { collectReleaseNotes } from '../changes/release-notes.mjs'
+import { describeFiles, findImportLines } from '../project/source-files.mjs'
+import { describeResult, describeTogether } from '../report/report.mjs'
+import { printProgress, printReport } from '../report/terminal.mjs'
+import { mapWithLimit } from '../tools/concurrency.mjs'
+import { createTemporaryFolder } from '../tools/temporary-folder.mjs'
+import { findConflicts, neededNodeVersion } from '../upgrades/requirements.mjs'
 import { writeBriefing } from './briefing.mjs'
-import { mapWithLimit } from './concurrency.mjs'
 import { READ_ONLY_PROMPT, systemPrompt, togetherPrompt, upgradesPrompt } from './prompts.mjs'
-import { collectReleaseNotes } from './release-notes.mjs'
-import { describeResult, describeTogether } from './report.mjs'
-import { findConflicts, neededNodeVersion } from './requirements.mjs'
-import { describeFiles, findImportLines } from './source-files.mjs'
-import { createTemporaryFolder } from './temporary-folder.mjs'
-import { printProgress, printReport } from './terminal.mjs'
 
-/** @typedef {import('./dependencies.mjs').Dependency} Dependency */
-/** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
+/** @typedef {import('../changes/release-notes.mjs').CollectedNotes} CollectedNotes */
+/** @typedef {import('../project/source-files.mjs').SourceFile} SourceFile */
+/** @typedef {import('../tools/claude.mjs').Answer} Answer */
+/** @typedef {import('../tools/claude.mjs').ClaudeCode} ClaudeCode */
+/** @typedef {import('../tools/claude.mjs').Place} Place */
+/** @typedef {import('../upgrades/dependencies.mjs').Dependency} Dependency */
+/** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
 /** @typedef {import('./briefing.mjs').Briefing} Briefing */
-/** @typedef {import('./claude.mjs').ClaudeCode} ClaudeCode */
-/** @typedef {import('./claude.mjs').Answer} Answer */
-/** @typedef {import('./claude.mjs').Place} Place */
-/** @typedef {import('./release-notes.mjs').CollectedNotes} CollectedNotes */
-/** @typedef {import('./source-files.mjs').SourceFile} SourceFile */
 
 /**
  * What came out for one upgrade.
@@ -35,8 +35,8 @@ import { printProgress, printReport } from './terminal.mjs'
 /**
  * What came out for all upgrades together.
  * @typedef {object} TogetherResult
- * @property {import('./requirements.mjs').Conflict[]} conflicts
- * @property {import('./requirements.mjs').NodeRequirement | null} node
+ * @property {import('../upgrades/requirements.mjs').Conflict[]} conflicts
+ * @property {import('../upgrades/requirements.mjs').NodeRequirement | null} node
  * @property {Answer | null} answer  null when Claude did not have to look at it
  * @property {string | null} notChecked  the reason why Claude could not look at it
  */

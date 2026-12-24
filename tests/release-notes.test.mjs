@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { collectReleaseNotes, fitIntoPrompt } from '../src/release-notes.mjs'
-import { formatVersion } from '../src/versions.mjs'
+import { collectReleaseNotes, fitIntoPrompt } from '../src/changes/release-notes.mjs'
+import { formatVersion } from '../src/upgrades/versions.mjs'
 import { createUpgrade, fileList, mockDownloads, published, setVariable, v } from './helpers.mjs'
 
 const VERSIONS = 'https://registry.npmjs.org/pkg'

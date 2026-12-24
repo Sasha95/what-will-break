@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { breakingReleases, formatVersion, isBreakingUpgrade, parseVersion } from '../src/versions.mjs'
+import { breakingReleases, formatVersion, isBreakingUpgrade, parseVersion } from '../src/upgrades/versions.mjs'
 import { v } from './helpers.mjs'
 
 test('finds the first version in a text', () => {

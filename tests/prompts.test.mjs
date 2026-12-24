@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { summaryPrompt, systemPrompt, togetherPrompt, upgradesPrompt } from '../src/prompts.mjs'
+import { summaryPrompt, systemPrompt, togetherPrompt, upgradesPrompt } from '../src/check/prompts.mjs'
 import { createDependency, createUpgrade } from './helpers.mjs'
 
-/** @type {import('../src/release-notes.mjs').CollectedNotes} */
+/** @type {import('../src/changes/release-notes.mjs').CollectedNotes} */
 const NOTES = { text: '# 19.0.0\nRemoved render', versions: [], guidesText: '', guides: [], missing: [], problem: null }
 
-/** @type {import('../src/briefing.mjs').Briefing} */
+/** @type {import('../src/check/briefing.mjs').Briefing} */
 const REACT = {
   upgrade: createUpgrade('18.2.0', '19.1.0', ['react', 'react-dom']),
   notes: NOTES,

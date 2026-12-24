@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fetchLatestManifest, fetchManifestFor, fetchPublishedVersions } from '../src/npm.mjs'
+import { fetchLatestManifest, fetchManifestFor, fetchPublishedVersions } from '../src/tools/npm.mjs'
 import { mockDownloads, published } from './helpers.mjs'
 
 test('finds packages with a scope', async t => {

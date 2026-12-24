@@ -1,10 +1,10 @@
 // Release notes from GitHub releases.
 
-import { askGithub, withoutScope } from './github.mjs'
-import { compareVersions, formatVersion, isBetween } from './versions.mjs'
+import { askGithub, withoutScope } from '../tools/github.mjs'
+import { compareVersions, formatVersion, isBetween } from '../upgrades/versions.mjs'
 
-/** @typedef {import('./versions.mjs').Version} Version */
-/** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
+/** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
+/** @typedef {import('../upgrades/versions.mjs').Version} Version */
 /** @typedef {import('./release-notes.mjs').ReleaseNote} ReleaseNote */
 
 /**

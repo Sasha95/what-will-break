@@ -3,9 +3,9 @@
 
 import { appendFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { git } from '../src/git.mjs'
 import { main } from '../src/main.mjs'
-import { createTemporaryFolder } from '../src/temporary-folder.mjs'
+import { git } from '../src/tools/git.mjs'
+import { createTemporaryFolder } from '../src/tools/temporary-folder.mjs'
 import { updateComment } from './comment.mjs'
 
 const EXIT_SOMETHING_TO_CHANGE = 1

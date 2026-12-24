@@ -1,14 +1,14 @@
 // Do the new versions fit together? npm knows it: every package names the versions of Node and of other packages (its
 // peer dependencies) that it works with. So this needs neither release notes nor Claude.
 
-import { fetchManifest, fetchPublishedManifests, fetchPublishedVersions, findNewest } from './npm.mjs'
+import { fetchManifest, fetchPublishedManifests, fetchPublishedVersions, findNewest } from '../tools/npm.mjs'
 import { typedPackageOf } from './upgrades.mjs'
 import { allows, lowerLimits, lowestVersionForAll } from './version-ranges.mjs'
 import { compareVersions } from './versions.mjs'
 
-/** @typedef {import('./versions.mjs').Version} Version */
 /** @typedef {import('./dependencies.mjs').Dependency} Dependency */
 /** @typedef {import('./dependencies.mjs').Manifest} Manifest */
+/** @typedef {import('./versions.mjs').Version} Version */
 
 /**
  * What one package needs of another one.

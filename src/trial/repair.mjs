@@ -1,16 +1,16 @@
 // Lets Claude change the code in the copy until its scripts show no new problems any more.
 
 import { join } from 'node:path'
-import { count } from '../report.mjs'
-import { printProgress, printScript } from '../terminal.mjs'
+import { count } from '../report/report.mjs'
+import { printProgress, printScript } from '../report/terminal.mjs'
 import { installAddedPackages, readPackageFiles } from './added-packages.mjs'
 import { acceptChanges, acceptedState, findOriginalLine, ignoreNewFiles } from './project-copy.mjs'
 import { applyPrompt, CHANGE_RULES, repairPrompt } from './prompts.mjs'
 import { runScriptsAgain } from './scripts.mjs'
 
-/** @typedef {import('../claude.mjs').ClaudeCode} ClaudeCode */
-/** @typedef {import('../claude.mjs').Place} Place */
-/** @typedef {import('../claude.mjs').Remark} Remark */
+/** @typedef {import('../tools/claude.mjs').ClaudeCode} ClaudeCode */
+/** @typedef {import('../tools/claude.mjs').Place} Place */
+/** @typedef {import('../tools/claude.mjs').Remark} Remark */
 /** @typedef {import('./scripts.mjs').ScriptResult} ScriptResult */
 /** @typedef {import('./trial.mjs').Trial} Trial */
 

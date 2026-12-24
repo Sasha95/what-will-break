@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { currentFiles, filesAtCommit } from '../src/project-files.mjs'
+import { currentFiles, filesAtCommit } from '../src/project/project-files.mjs'
 import { createFolder, createRepository } from './helpers.mjs'
 
 const sorted = async files => (await files.list()).sort()

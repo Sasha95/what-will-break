@@ -3,7 +3,7 @@
 // Parts of it were written by strangers: release notes, by way of Claude. So these texts must not become HTML, links or
 // pictures, and must not notify anybody.
 
-import { git } from './git.mjs'
+import { git } from '../tools/git.mjs'
 
 /** @typedef {import('./report.mjs').Block} Block */
 /** @typedef {import('./report.mjs').PlaceToChange} PlaceToChange */

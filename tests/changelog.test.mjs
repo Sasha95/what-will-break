@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changelogNotes, splitChangelog } from '../src/changelog.mjs'
-import { formatVersion } from '../src/versions.mjs'
+import { changelogNotes, splitChangelog } from '../src/changes/changelog.mjs'
+import { formatVersion } from '../src/upgrades/versions.mjs'
 import { createUpgrade, mockDownloads } from './helpers.mjs'
 
 const IN_PACKAGE = 'https://cdn.jsdelivr.net/npm/pkg@2.0.0/CHANGELOG.md'

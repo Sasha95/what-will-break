@@ -1,6 +1,6 @@
 // Has Claude switched off a check instead of repairing the code? It is told not to, but people should see it when it did.
 
-import { isCode } from '../source-files.mjs'
+import { isCode } from '../project/source-files.mjs'
 import { diffOf, listChangedFiles } from './project-copy.mjs'
 
 const TEST_FILE = /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.\w+$/

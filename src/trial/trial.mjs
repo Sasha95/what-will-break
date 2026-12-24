@@ -1,10 +1,10 @@
-// Tries the upgrade in a copy of the project: installs the new versions there, lets Claude change the code, and runs
-// the scripts of the project before and after.
+// Step 4: tries the upgrade in a copy of the project. The new versions are installed there, Claude changes the code, and
+// the scripts of the project run before and after.
 
-import { count } from '../report.mjs'
-import { findConflicts, neededNodeVersion } from '../requirements.mjs'
-import { printProgress, printScript } from '../terminal.mjs'
-import { compareVersions, formatVersion, parseVersion } from '../versions.mjs'
+import { count } from '../report/report.mjs'
+import { printProgress, printScript } from '../report/terminal.mjs'
+import { findConflicts, neededNodeVersion } from '../upgrades/requirements.mjs'
+import { compareVersions, formatVersion, parseVersion } from '../upgrades/versions.mjs'
 import { cutMiddle } from './commands.mjs'
 import { writeNewVersions } from './new-versions.mjs'
 import { findPackageManager, installPackages } from './package-manager.mjs'
@@ -13,13 +13,13 @@ import { repair } from './repair.mjs'
 import { chooseScripts, runScripts } from './scripts.mjs'
 import { findSilencedChecks } from './silenced-checks.mjs'
 
-/** @typedef {import('../check.mjs').Result} Result */
-/** @typedef {import('../check.mjs').TogetherResult} TogetherResult */
-/** @typedef {import('../claude.mjs').ClaudeCode} ClaudeCode */
-/** @typedef {import('../claude.mjs').Remark} Remark */
-/** @typedef {import('../dependencies.mjs').Dependency} Dependency */
+/** @typedef {import('../check/check.mjs').Result} Result */
+/** @typedef {import('../check/check.mjs').TogetherResult} TogetherResult */
 /** @typedef {import('../options.mjs').Options} Options */
-/** @typedef {import('../project.mjs').ProjectPackage} ProjectPackage */
+/** @typedef {import('../project/project.mjs').ProjectPackage} ProjectPackage */
+/** @typedef {import('../tools/claude.mjs').ClaudeCode} ClaudeCode */
+/** @typedef {import('../tools/claude.mjs').Remark} Remark */
+/** @typedef {import('../upgrades/dependencies.mjs').Dependency} Dependency */
 /** @typedef {import('./package-manager.mjs').PackageManager} PackageManager */
 /** @typedef {import('./repair.mjs').ChangedPlace} ChangedPlace */
 /** @typedef {import('./scripts.mjs').ScriptResult} ScriptResult */

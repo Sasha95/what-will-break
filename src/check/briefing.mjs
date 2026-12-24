@@ -1,11 +1,11 @@
-// Step 2, second half: puts together what Claude has to know about an upgrade.
+// Puts together what Claude has to know about an upgrade.
 
-import { describeManifestChanges, unpackBothVersions } from './package-files.mjs'
+import { describeManifestChanges, unpackBothVersions } from '../changes/package-files.mjs'
 import { summaryPrompt } from './prompts.mjs'
 
-/** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
-/** @typedef {import('./claude.mjs').ClaudeCode} ClaudeCode */
-/** @typedef {import('./release-notes.mjs').CollectedNotes} CollectedNotes */
+/** @typedef {import('../changes/release-notes.mjs').CollectedNotes} CollectedNotes */
+/** @typedef {import('../tools/claude.mjs').ClaudeCode} ClaudeCode */
+/** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
 
 /**
  * Everything that Claude gets to know about an upgrade.
@@ -15,7 +15,7 @@ import { summaryPrompt } from './prompts.mjs'
  * @property {string} changes  what the notes say, in short; '' when there are none
  * @property {string} manifestChanges  the differences between the package.json files of both versions
  * @property {string[]} importLines  the lines of the project that import the packages
- * @property {import('./package-files.mjs').UnpackedPackages | null} unpacked  the files of both versions, for the
+ * @property {import('../changes/package-files.mjs').UnpackedPackages | null} unpacked  the files of both versions, for the
  *   releases that nobody described
  */
 

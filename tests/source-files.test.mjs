@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { currentFiles } from '../src/project-files.mjs'
-import { describeFiles, findImportLines, readSourceFiles } from '../src/source-files.mjs'
+import { currentFiles } from '../src/project/project-files.mjs'
+import { describeFiles, findImportLines, readSourceFiles } from '../src/project/source-files.mjs'
 import { createFolder } from './helpers.mjs'
 
 test('finds every way to import a package', () => {

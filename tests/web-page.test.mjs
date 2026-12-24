@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { htmlToText, readWebPage } from '../src/web-page.mjs'
+import { htmlToText, readWebPage } from '../src/changes/web-page.mjs'
 import { mockDownloads } from './helpers.mjs'
 
 const PAGE = `<!doctype html>

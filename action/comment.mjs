@@ -1,6 +1,6 @@
 // The comment on the pull request. There is only one: later runs change it instead of writing another one.
 
-import { NOTHING_TO_CHECK } from '../src/report.mjs'
+import { NOTHING_TO_CHECK } from '../src/report/report.mjs'
 
 /** @typedef {import('./main.mjs').PullRequest} PullRequest */
 

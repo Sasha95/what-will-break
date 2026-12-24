@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { findMigrationGuides } from '../src/migration-guides.mjs'
+import { findMigrationGuides } from '../src/changes/migration-guides.mjs'
 import { createUpgrade, mockDownloads, v } from './helpers.mjs'
 
 const inRepository = (path, ref = 'HEAD') => `https://raw.githubusercontent.com/owner/repo/${ref}/${path}`
@@ -12,7 +12,7 @@ const inRepository = (path, ref = 'HEAD') => `https://raw.githubusercontent.com/
  * @param {Record<string, any>} scenario.downloads  the addresses that exist
  * @param {string[]} [scenario.files]  what the repository has now
  * @param {string} [scenario.notes]  the release notes of every breaking release
- * @param {import('../src/dependencies.mjs').Upgrade} [scenario.upgrade]
+ * @param {import('../src/upgrades/dependencies.mjs').Upgrade} [scenario.upgrade]
  * @param {string[]} [scenario.breaking]
  * @param {string[]} [scenario.published]
  */

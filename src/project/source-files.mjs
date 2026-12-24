@@ -1,7 +1,7 @@
 // The code and the settings of the project, as texts: to find the lines that import a package, and to show the project
 // to Claude.
 
-import { mapWithLimit } from './concurrency.mjs'
+import { mapWithLimit } from '../tools/concurrency.mjs'
 
 /** @typedef {import('./project-files.mjs').ProjectFiles} ProjectFiles */
 

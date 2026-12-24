@@ -1,11 +1,11 @@
 // Release notes from the CHANGELOG.md of a package.
 
-import { repositoryFileAddress, withoutScope } from './github.mjs'
-import { fetchText } from './http.mjs'
-import { formatVersion, isBetween, parseVersion } from './versions.mjs'
+import { repositoryFileAddress, withoutScope } from '../tools/github.mjs'
+import { fetchText } from '../tools/http.mjs'
+import { formatVersion, isBetween, parseVersion } from '../upgrades/versions.mjs'
 
-/** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
-/** @typedef {import('./dependencies.mjs').Dependency} Dependency */
+/** @typedef {import('../upgrades/dependencies.mjs').Dependency} Dependency */
+/** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
 /** @typedef {import('./release-notes.mjs').ReleaseNote} ReleaseNote */
 
 /**

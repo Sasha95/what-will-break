@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readYaml } from '../src/yaml.mjs'
+import { readYaml } from '../src/project/yaml.mjs'
 
 test('reads the settings of pnpm', () => {
   const settings = readYaml(`---

@@ -6,15 +6,15 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
-import { fetchBytes } from './http.mjs'
-import { fetchManifest } from './npm.mjs'
+import { fetchBytes } from '../tools/http.mjs'
+import { fetchManifest } from '../tools/npm.mjs'
+import { createTemporaryFolder } from '../tools/temporary-folder.mjs'
+import { lowestAllowedVersion } from '../upgrades/version-ranges.mjs'
+import { formatVersion, isBreakingUpgrade } from '../upgrades/versions.mjs'
 import { readTar } from './tar.mjs'
-import { createTemporaryFolder } from './temporary-folder.mjs'
-import { lowestAllowedVersion } from './version-ranges.mjs'
-import { formatVersion, isBreakingUpgrade } from './versions.mjs'
 
-/** @typedef {import('./dependencies.mjs').Dependency} Dependency */
-/** @typedef {import('./dependencies.mjs').Manifest} Manifest */
+/** @typedef {import('../upgrades/dependencies.mjs').Dependency} Dependency */
+/** @typedef {import('../upgrades/dependencies.mjs').Manifest} Manifest */
 
 // The parts of package.json that decide how a package can be loaded and where it works
 const IMPORTANT_FIELDS = ['type', 'main', 'exports', 'types', 'bin', 'engines', 'peerDependencies']

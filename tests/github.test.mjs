@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { githubRepository, listRepositoryFiles, repositoryFileAddress } from '../src/github.mjs'
+import { githubRepository, listRepositoryFiles, repositoryFileAddress } from '../src/tools/github.mjs'
 import { mockDownloads } from './helpers.mjs'
 
 test('understands how npm packages name their GitHub repository', () => {

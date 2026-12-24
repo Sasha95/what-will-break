@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { access, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { describeManifestChanges, unpackBothVersions } from '../src/package-files.mjs'
+import { describeManifestChanges, unpackBothVersions } from '../src/changes/package-files.mjs'
 import { createDependency, createPackage, mockDownloads } from './helpers.mjs'
 
 const CURRENT = 'https://registry.npmjs.org/pkg/1.0.0'

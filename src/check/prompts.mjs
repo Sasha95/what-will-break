@@ -1,11 +1,11 @@
 // What Claude is asked. Texts that others wrote stand between tags, so Claude can tell them from the instructions.
 
-import { formatVersion } from './versions.mjs'
+import { formatVersion } from '../upgrades/versions.mjs'
 
-/** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
-/** @typedef {import('./claude.mjs').Place} Place */
-/** @typedef {import('./requirements.mjs').Conflict} Conflict */
-/** @typedef {import('./requirements.mjs').NodeRequirement} NodeRequirement */
+/** @typedef {import('../tools/claude.mjs').Place} Place */
+/** @typedef {import('../upgrades/requirements.mjs').Conflict} Conflict */
+/** @typedef {import('../upgrades/requirements.mjs').NodeRequirement} NodeRequirement */
+/** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
 
 const MAX_IMPORT_LINES = 100
 const MAX_FILE_NAMES = 300
@@ -41,11 +41,11 @@ export const READ_ONLY_PROMPT = `Read the files of the project above. The questi
  * What is known about an upgrade before Claude looks at the project.
  * @typedef {object} UpgradeFacts
  * @property {Upgrade} upgrade
- * @property {import('./release-notes.mjs').CollectedNotes} notes
+ * @property {import('../changes/release-notes.mjs').CollectedNotes} notes
  * @property {string} changes  what the notes say
  * @property {string} manifestChanges
  * @property {string[]} importLines  the lines of the project that import the packages
- * @property {import('./package-files.mjs').UnpackedPackages | null} unpacked  both versions, when notes are missing
+ * @property {import('../changes/package-files.mjs').UnpackedPackages | null} unpacked  both versions, when notes are missing
  */
 
 /**
@@ -126,7 +126,7 @@ function limitImportLines(importLines) {
 /**
  * Asks for a short version of what the authors of a package wrote.
  * @param {Upgrade} upgrade
- * @param {import('./release-notes.mjs').CollectedNotes} notes
+ * @param {import('../changes/release-notes.mjs').CollectedNotes} notes
  */
 export function summaryPrompt(upgrade, notes) {
   return joinParts([
@@ -190,7 +190,7 @@ function listPackages(upgrades) {
   return listDependencies(upgrades.flatMap(upgrade => upgrade.packages))
 }
 
-/** @param {import('./dependencies.mjs').Dependency[]} dependencies */
+/** @param {import('../upgrades/dependencies.mjs').Dependency[]} dependencies */
 export function listDependencies(dependencies) {
   return dependencies
     .map(({ name, current, target }) => `- ${name} ${formatVersion(current)} → ${formatVersion(target)}`)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { listChangedDependencies, listDependencies, lookUp } from '../src/dependencies.mjs'
+import { listChangedDependencies, listDependencies, lookUp } from '../src/upgrades/dependencies.mjs'
 import { createFolder, mockDownloads, published } from './helpers.mjs'
 
 const manifestOf = (name, version) => `https://registry.npmjs.org/${name}/${version}`

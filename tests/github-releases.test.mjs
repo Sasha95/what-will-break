@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { githubReleaseNotes, parseTag } from '../src/github-releases.mjs'
-import { formatVersion } from '../src/versions.mjs'
+import { githubReleaseNotes, parseTag } from '../src/changes/github-releases.mjs'
+import { formatVersion } from '../src/upgrades/versions.mjs'
 import { createUpgrade, mockDownloads, setVariable, v } from './helpers.mjs'
 
 const RELEASES = 'https://api.github.com/repos/owner/repo/releases'

@@ -4,13 +4,13 @@
 // A guide is a file in the package's repository or, when there is none, a page that the release notes link to. The file
 // is better: it can be read as it was at the time of a release, while a page may already describe a newer version.
 
-import { repositoryFileAddress } from './github.mjs'
-import { fetchText } from './http.mjs'
-import { compareVersions, formatVersion, isSameMinor } from './versions.mjs'
+import { repositoryFileAddress } from '../tools/github.mjs'
+import { fetchText } from '../tools/http.mjs'
+import { compareVersions, formatVersion, isSameMinor } from '../upgrades/versions.mjs'
 import { readWebPage } from './web-page.mjs'
 
-/** @typedef {import('./versions.mjs').Version} Version */
-/** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
+/** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
+/** @typedef {import('../upgrades/versions.mjs').Version} Version */
 /** @typedef {import('./release-notes.mjs').ReleaseNote} ReleaseNote */
 
 /**

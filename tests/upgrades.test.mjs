@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { findBreakingUpgrades, typedPackageOf } from '../src/upgrades.mjs'
+import { findBreakingUpgrades, typedPackageOf } from '../src/upgrades/upgrades.mjs'
 import { createDependency } from './helpers.mjs'
 
 test('joins packages that are released together into one upgrade', () => {

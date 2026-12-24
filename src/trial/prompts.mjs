@@ -1,11 +1,11 @@
 // What Claude is asked while it changes the code in the copy of the project.
 
-import { asData, joinParts, listDependencies } from '../prompts.mjs'
+import { asData, joinParts, listDependencies } from '../check/prompts.mjs'
 import { cutMiddle } from './commands.mjs'
 
-/** @typedef {import('../dependencies.mjs').Dependency} Dependency */
-/** @typedef {import('../claude.mjs').Place} Place */
-/** @typedef {import('../claude.mjs').Remark} Remark */
+/** @typedef {import('../tools/claude.mjs').Place} Place */
+/** @typedef {import('../tools/claude.mjs').Remark} Remark */
+/** @typedef {import('../upgrades/dependencies.mjs').Dependency} Dependency */
 /** @typedef {import('./scripts.mjs').ScriptResult} ScriptResult */
 
 const MAX_OUTPUT = 30_000 // characters for each script

@@ -1,11 +1,11 @@
 // What the npm registry knows about a package.
 
+import { allows, isRange } from '../upgrades/version-ranges.mjs'
+import { compareVersions, formatVersion, isPreRelease, parseVersion } from '../upgrades/versions.mjs'
 import { fetchDate, fetchJson } from './http.mjs'
-import { allows, isRange } from './version-ranges.mjs'
-import { compareVersions, formatVersion, isPreRelease, parseVersion } from './versions.mjs'
 
-/** @typedef {import('./versions.mjs').Version} Version */
-/** @typedef {import('./dependencies.mjs').Manifest} Manifest */
+/** @typedef {import('../upgrades/dependencies.mjs').Manifest} Manifest */
+/** @typedef {import('../upgrades/versions.mjs').Version} Version */
 
 const ONE_DAY = 24 * 60 * 60 * 1000 // milliseconds
 

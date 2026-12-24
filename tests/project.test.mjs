@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { currentFiles } from '../src/project-files.mjs'
-import { readPackages } from '../src/project.mjs'
+import { currentFiles } from '../src/project/project-files.mjs'
+import { readPackages } from '../src/project/project.mjs'
 import { createFolder } from './helpers.mjs'
 
 /** Reads the packages of a new project */

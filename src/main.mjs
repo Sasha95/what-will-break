@@ -1,41 +1,39 @@
-// The whole run, step by step:
+// The whole run, step by step. Each step has its own folder:
 //
-//   1. dependencies.mjs   finds the dependencies and asks npm about their new versions
-//      requirements.mjs   finds the newest versions that fit together
-//      upgrades.mjs       picks the breaking upgrades
-//   2. release-notes.mjs  collects what changed: release notes and migration guides
-//   3. check.mjs          lets Claude Code find the code that the upgrades affect
-//   4. trial/trial.mjs    for --try and --fix: makes the upgrade in a copy of the project, and lets Claude change the
-//                         code there until the scripts of the project pass again
+//   1. upgrades/  finds the dependencies, and the newest versions of them that fit together
+//   2. changes/   collects what changed in these versions: release notes and migration guides
+//   3. check/     lets Claude find the code that the upgrades affect
+//   4. trial/     for --try and --fix: makes the upgrade in a copy of the project, and lets Claude change the code there
+//                 until the scripts of the project pass again
 //
-// report.mjs decides what the user gets to know, and terminal.mjs prints it.
+// project/ reads the files of the project, report/ shows what came out, and tools/ has what several steps need.
 
 import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { ClaudeCode } from './claude.mjs'
-import { collectNotes, findAffectedCode } from './check.mjs'
-import { mapWithLimit } from './concurrency.mjs'
-import { listChangedDependencies, listDependencies, lookUp } from './dependencies.mjs'
-import { addressOnGithub, toMarkdown } from './markdown.mjs'
+import { collectNotes, findAffectedCode } from './check/check.mjs'
 import { readOptions, USAGE } from './options.mjs'
-import { currentFiles, filesAtCommit } from './project-files.mjs'
-import { readPackages } from './project.mjs'
-import * as report from './report.mjs'
-import { findFittingVersions } from './requirements.mjs'
-import { readSourceFiles } from './source-files.mjs'
-import { print, printCost, printProgress, printReport, printUpgrades } from './terminal.mjs'
+import { currentFiles, filesAtCommit } from './project/project-files.mjs'
+import { readPackages } from './project/project.mjs'
+import { readSourceFiles } from './project/source-files.mjs'
+import { addressOnGithub, toMarkdown } from './report/markdown.mjs'
+import * as report from './report/report.mjs'
+import { print, printCost, printProgress, printReport, printUpgrades } from './report/terminal.mjs'
+import { ClaudeCode } from './tools/claude.mjs'
+import { mapWithLimit } from './tools/concurrency.mjs'
 import { prepareTrial, runTrial } from './trial/trial.mjs'
-import { findBreakingUpgrades } from './upgrades.mjs'
+import { listChangedDependencies, listDependencies, lookUp } from './upgrades/dependencies.mjs'
+import { findFittingVersions } from './upgrades/requirements.mjs'
+import { findBreakingUpgrades } from './upgrades/upgrades.mjs'
 
-/** @typedef {import('./check.mjs').Result} Result */
-/** @typedef {import('./check.mjs').TogetherResult} TogetherResult */
-/** @typedef {import('./dependencies.mjs').Dependency} Dependency */
-/** @typedef {import('./dependencies.mjs').Lookup} Lookup */
+/** @typedef {import('./check/check.mjs').Result} Result */
+/** @typedef {import('./check/check.mjs').TogetherResult} TogetherResult */
 /** @typedef {import('./options.mjs').Options} Options */
-/** @typedef {import('./project.mjs').ProjectPackage} ProjectPackage */
-/** @typedef {import('./report.mjs').Block} Block */
-/** @typedef {import('./requirements.mjs').HeldBack} HeldBack */
+/** @typedef {import('./project/project.mjs').ProjectPackage} ProjectPackage */
+/** @typedef {import('./report/report.mjs').Block} Block */
 /** @typedef {import('./trial/trial.mjs').TrialResult} TrialResult */
+/** @typedef {import('./upgrades/dependencies.mjs').Dependency} Dependency */
+/** @typedef {import('./upgrades/dependencies.mjs').Lookup} Lookup */
+/** @typedef {import('./upgrades/requirements.mjs').HeldBack} HeldBack */
 
 const EXIT_NOTHING_TO_CHANGE = 0
 const EXIT_SOMETHING_TO_CHANGE = 1

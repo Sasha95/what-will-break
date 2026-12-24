@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readTar } from '../src/tar.mjs'
+import { readTar } from '../src/changes/tar.mjs'
 import { paddedToBlock, tarHeader } from './helpers.mjs'
 
 /** The files in an archive that consists of these blocks, as "path: content" */

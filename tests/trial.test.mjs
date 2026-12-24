@@ -5,8 +5,8 @@ import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { readOptions } from '../src/options.mjs'
-import { currentFiles } from '../src/project-files.mjs'
-import { readPackages } from '../src/project.mjs'
+import { currentFiles } from '../src/project/project-files.mjs'
+import { readPackages } from '../src/project/project.mjs'
 import { prepareTrial, runTrial } from '../src/trial/trial.mjs'
 import { createDependency, createFolder, createRepository, installFakeNpm, mockDownloads } from './helpers.mjs'
 
@@ -38,8 +38,8 @@ const PROJECT = {
  * @param {object} setup
  * @param {string[]} [setup.args]  the options on the command line
  * @param {Record<string, string | object>} [setup.files]  files that are different in the project
- * @param {import('../src/dependencies.mjs').Manifest} [setup.manifest]  the package.json of the new react
- * @param {Partial<import('../src/claude.mjs').Place>[]} [setup.knownPlaces]
+ * @param {import('../src/upgrades/dependencies.mjs').Manifest} [setup.manifest]  the package.json of the new react
+ * @param {Partial<import('../src/tools/claude.mjs').Place>[]} [setup.knownPlaces]
  * @param {((folder: string) => Promise<object | void>)[]} setup.claude  what Claude does when it is asked for the first
  *   time, for the second time and so on
  */

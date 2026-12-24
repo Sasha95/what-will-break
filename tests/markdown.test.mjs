@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { addressOnGithub, toMarkdown } from '../src/markdown.mjs'
+import { addressOnGithub, toMarkdown } from '../src/report/markdown.mjs'
 import { createRepository, setVariable } from './helpers.mjs'
 
 const PLACE = {

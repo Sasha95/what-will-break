@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { allows, lowestAllowedVersion, lowestVersionForAll } from '../src/version-ranges.mjs'
-import { formatVersion } from '../src/versions.mjs'
+import { allows, lowestAllowedVersion, lowestVersionForAll } from '../src/upgrades/version-ranges.mjs'
+import { formatVersion } from '../src/upgrades/versions.mjs'
 import { v } from './helpers.mjs'
 
 test('knows which versions a range allows', () => {

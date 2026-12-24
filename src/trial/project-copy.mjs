@@ -3,8 +3,8 @@
 
 import { appendFile, cp, rm } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
-import { git, gitPaths } from '../git.mjs'
-import { createTemporaryFolder } from '../temporary-folder.mjs'
+import { git, gitPaths } from '../tools/git.mjs'
+import { createTemporaryFolder } from '../tools/temporary-folder.mjs'
 
 /**
  * @typedef {object} ProjectCopy

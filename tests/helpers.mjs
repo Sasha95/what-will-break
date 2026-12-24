@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { gzipSync } from 'node:zlib'
-import { parseVersion } from '../src/versions.mjs'
+import { parseVersion } from '../src/upgrades/versions.mjs'
 
 /** @typedef {import('node:test').TestContext} TestContext */
 
@@ -207,7 +207,7 @@ process.exitCode = exitCode
 
 /**
  * What Claude Code prints when it has found the given places.
- * @param {Partial<import('../src/claude.mjs').Place>[]} places
+ * @param {Partial<import('../src/tools/claude.mjs').Place>[]} places
  * @param {string[]} [remarks]
  */
 export function claudeAnswer(places, remarks = []) {
@@ -254,8 +254,8 @@ export function v(text) {
  * @param {string} name
  * @param {string} from
  * @param {string} to
- * @param {import('../src/dependencies.mjs').Manifest} [manifest]  the package.json of the new version
- * @returns {import('../src/dependencies.mjs').Dependency}
+ * @param {import('../src/upgrades/dependencies.mjs').Manifest} [manifest]  the package.json of the new version
+ * @returns {import('../src/upgrades/dependencies.mjs').Dependency}
  */
 export function createDependency(name, from, to, manifest = {}) {
   return { name, usedIn: [''], current: v(from), target: v(to), repository: 'owner/repo', directory: '', manifest }
@@ -266,7 +266,7 @@ export function createDependency(name, from, to, manifest = {}) {
  * @param {string} from
  * @param {string} to
  * @param {string[]} [names]
- * @returns {import('../src/upgrades.mjs').Upgrade}
+ * @returns {import('../src/upgrades/upgrades.mjs').Upgrade}
  */
 export function createUpgrade(from, to, names = ['pkg']) {
   const packages = names.map(name => createDependency(name, from, to))

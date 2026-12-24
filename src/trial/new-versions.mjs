@@ -2,10 +2,10 @@
 
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { isFromNpm } from '../dependencies.mjs'
-import { formatVersion } from '../versions.mjs'
+import { isFromNpm } from '../upgrades/dependencies.mjs'
+import { formatVersion } from '../upgrades/versions.mjs'
 
-/** @typedef {import('../dependencies.mjs').Dependency} Dependency */
+/** @typedef {import('../upgrades/dependencies.mjs').Dependency} Dependency */
 
 /** @typedef {Map<string, string>} NewVersions  by the names of the packages */
 
