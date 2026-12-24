@@ -70,7 +70,7 @@ Reading the code is not enough to find everything. Some problems only show when 
 
 `--fix` does the same, and puts the result into a new branch of your repository, `upgrade-dependencies`: one commit with the new versions, one with the code. Your files and your current branch stay as they are, so you can look at everything first: `git show upgrade-dependencies`.
 
-what-will-break picks the scripts by their names, and leaves out the ones that need a browser or Docker. You can name them yourself: `--scripts test,lint`.
+what-will-break picks the scripts by their names. It leaves out the ones that never end, or that need a browser or Docker, and next to `test` also variants like `test:mysql`. You can name the scripts yourself: `--scripts test,lint`.
 
 ### Other options
 
