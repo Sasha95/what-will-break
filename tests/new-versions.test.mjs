@@ -91,6 +91,8 @@ test("removes the old versions from npm's lock file", () => {
   assert.deepEqual(Object.keys(dependencies), ['react-dom'])
 })
 
+const readIn = (folder, file) => readFile(join(folder, file), 'utf8')
+
 test('writes the versions into all packages of a monorepo', async t => {
   const folder = await createFolder(t, {
     'package.json': { devDependencies: { react: '^18.0.0' } },
@@ -98,8 +100,13 @@ test('writes the versions into all packages of a monorepo', async t => {
     'pnpm-workspace.yaml': 'catalog:\n  react: ^18.0.0\n',
   })
   await writeNewVersions(folder, ['', 'packages/web'], [createDependency('react', '18.0.0', '19.1.0')])
-  const read = file => readFile(join(folder, file), 'utf8')
-  assert.equal(await read('package.json'), '{"devDependencies":{"react":"^19.1.0"}}')
-  assert.equal(await read('packages/web/package.json'), '{"dependencies":{"react":"catalog:"}}')
-  assert.equal(await read('pnpm-workspace.yaml'), 'catalog:\n  react: ^19.1.0\n')
+  assert.equal(await readIn(folder, 'package.json'), '{"devDependencies":{"react":"^19.1.0"}}')
+  assert.equal(await readIn(folder, 'packages/web/package.json'), '{"dependencies":{"react":"catalog:"}}')
+  assert.equal(await readIn(folder, 'pnpm-workspace.yaml'), 'catalog:\n  react: ^19.1.0\n')
+})
+
+test('writes the label of a pre-release, because the version does not exist without it', async t => {
+  const folder = await createFolder(t, { 'package.json': { dependencies: { pkg: '^2.4.5' } } })
+  await writeNewVersions(folder, [''], [createDependency('pkg', '2.4.5', '7.6.1', { version: '7.6.1-5' })])
+  assert.equal(await readIn(folder, 'package.json'), '{"dependencies":{"pkg":"^7.6.1-5"}}')
 })

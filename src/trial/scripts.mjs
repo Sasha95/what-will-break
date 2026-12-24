@@ -36,7 +36,7 @@ const FIXES = /\s(--fix|--write|-w)\b/
 // These scripts wait for something, change files, need a browser or Docker, or do the same as others with more effort
 const NAMES_TO_AVOID = /\b(watch|dev|serve|start|fix|write|update|staged|cov|coverage|e2e|ui|debug|docker)\b/
 const COMMANDS_TO_AVOID =
-  /--watch|--write|\b(prettier|tsc)\b.* -w\b|\b(nodemon|playwright|cypress|docker|no test specified)\b/
+  /--watch|--write|\b(prettier|tsc)\b.* -w\b|\b(nodemon|playwright|cypress|e2e|docker|no test specified)\b/
 
 const MAX_SECONDS = 10 * 60
 

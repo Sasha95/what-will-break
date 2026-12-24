@@ -19,7 +19,10 @@ const NPM_LOCK_FILES = ['package-lock.json', 'npm-shrinkwrap.json']
  * @param {Dependency[]} dependencies  with their new versions
  */
 export async function writeNewVersions(projectFolder, packageFolders, dependencies) {
-  const versions = new Map(dependencies.map(({ name, target }) => [name, formatVersion(target)]))
+  // A few packages have a pre-release as their latest version, like "7.6.1-5". Without the label it does not exist.
+  const versions = new Map(
+    dependencies.map(({ name, target, manifest }) => [name, manifest.version ?? formatVersion(target)]),
+  )
   /**
    * @param {string} file
    * @param {(text: string, versions: NewVersions) => string} change

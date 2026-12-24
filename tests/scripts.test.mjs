@@ -22,6 +22,7 @@ test('chooses the scripts that check something, and builds first', async () => {
     test: 'jest',
     'test:watch': 'jest --watch',
     'test:unit': 'vitest --watch',
+    'test:all': 'npm run test && npm run test:e2e:ci',
     lint: 'eslint . --fix',
     'lint:fix': 'eslint . --fix',
     'lint:strict': 'eslint --max-warnings=0 src',
