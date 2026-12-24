@@ -191,23 +191,38 @@ export async function installedVersion(name, startFolder) {
 export async function lookUp({ name, usedIn, current, wanted, skipped }) {
   if (skipped || !current) return { name, skipped }
 
-  const isLatest = wanted === 'latest'
   let manifest
   try {
-    manifest = isLatest
-      ? await fetchLatestManifest(name)
-      : await fetchManifestFor(name, wanted ?? formatVersion(current))
+    manifest = await fetchNewManifest(name, wanted ?? formatVersion(current))
   } catch (error) {
     return { name, failed: error.message }
   }
   const target = parseVersion(manifest?.version)
-  if (!target)
-    return isLatest ? { name, skipped: 'not on npm' } : { name, failed: `npm does not have ${name}@${wanted}` }
-  if (!isLatest && isPreRelease(manifest.version)) {
-    return { name, failed: `${manifest.version} is a pre-release, and there are no complete release notes for those` }
-  }
+  if (!target) return { name, skipped: 'not on npm' }
 
   const repository = githubRepository(manifest.repository)
   const directory = manifest.repository?.directory ?? ''
   return { name, found: { name, usedIn, current, target, repository, directory, manifest } }
+}
+
+/**
+ * The package.json of the version that a dependency gets. Null when npm does not know the package at all: then it
+ * comes from a private registry.
+ * @param {string} name
+ * @param {string} wanted
+ * @returns {Promise<any>}
+ */
+async function fetchNewManifest(name, wanted) {
+  if (wanted === 'latest') return fetchLatestManifest(name)
+
+  const manifest = await fetchManifestFor(name, wanted)
+  if (!manifest) {
+    const isOnNpm = (await fetchManifestFor(name, 'latest')) !== null
+    if (isOnNpm) throw new Error(`npm does not have ${name}@${wanted}`)
+    return null
+  }
+  if (isPreRelease(manifest.version)) {
+    throw new Error(`${manifest.version} is a pre-release, and there are no complete release notes for those`)
+  }
+  return manifest
 }

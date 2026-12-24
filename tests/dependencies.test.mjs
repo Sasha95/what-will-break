@@ -129,12 +129,17 @@ test('asks npm for the version that the user wants, or for the one that stays', 
     'https://registry.npmjs.org/pkg': published('1.4.2', '2.0.0', '2.3.0', '3.0.0'),
     [manifestOf('pkg', '1.4.2')]: { version: '1.4.2' },
     [manifestOf('pkg', '2.3.0')]: { version: '2.3.0' },
+    [manifestOf('pkg', 'latest')]: { version: '3.0.0' },
     [manifestOf('pkg', 'next')]: { version: '4.0.0-rc.1' },
   })
   assert.deepEqual((await lookUp({ ...PKG, wanted: '2' })).found?.target, [2, 3, 0])
   assert.deepEqual((await lookUp({ ...PKG, wanted: null })).found?.target, [1, 4, 2])
   assert.equal((await lookUp({ ...PKG, wanted: '7' })).failed, 'npm does not have pkg@7')
   assert.match((await lookUp({ ...PKG, wanted: 'next' })).failed ?? '', /^4\.0\.0-rc\.1 is a pre-release/)
+  assert.deepEqual(await lookUp({ ...PKG, name: 'private', wanted: '2.0.0' }), {
+    name: 'private',
+    skipped: 'not on npm',
+  })
 })
 
 test('does not mistake a failed download for a package that is not on npm', async t => {
