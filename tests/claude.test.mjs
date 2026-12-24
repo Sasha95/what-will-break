@@ -66,9 +66,9 @@ test('lets Claude change files, but never run a command', async t => {
   assert.equal(valueOf(args, '--system-prompt'), 'You fix code.')
 })
 
-test('lets a small model write a text, without any tools', async t => {
+test('lets a small model shorten a text, without any tools', async t => {
   const readCalls = await installFakeClaude(t, { stdout: { is_error: false, result: '- removed render' } })
-  assert.equal(await new ClaudeCode().write('Shorten this.'), '- removed render')
+  assert.equal(await new ClaudeCode().shorten('A long text'), '- removed render')
   const [{ args }] = await readCalls()
   assert.equal(valueOf(args, '--tools'), '')
   assert.equal(valueOf(args, '--model'), 'haiku')

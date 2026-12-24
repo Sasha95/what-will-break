@@ -4,7 +4,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { writeBriefing } from './briefing.mjs'
 import { mapWithLimit } from './concurrency.mjs'
-import { systemPrompt, togetherPrompt, upgradesPrompt } from './prompts.mjs'
+import { READ_ONLY_PROMPT, systemPrompt, togetherPrompt, upgradesPrompt } from './prompts.mjs'
 import { collectReleaseNotes } from './release-notes.mjs'
 import { describeResult, describeTogether } from './report.mjs'
 import { findConflicts, neededNodeVersion } from './requirements.mjs'
@@ -85,7 +85,10 @@ export async function findAffectedCode(results, dependencies, projectDir, source
     const ask = (prompt, otherFolders) => claude.findAffectedCode(prompt, projectDir, systemPromptFile, otherFolders)
 
     printProgress('Claude is reading the release notes…')
-    const briefed = await mapWithLimit(results, SUMMARIES_AT_ONCE, result => addBriefing(result, claude))
+    const [briefed] = await Promise.all([
+      mapWithLimit(results, SUMMARIES_AT_ONCE, result => addBriefing(result, claude)),
+      results.length > UPGRADES_PER_RUN && fillCache(ask),
+    ])
     const [ready, notReady] = [briefed.filter(isReady), briefed.filter(result => !isReady(result))]
     notReady.forEach(result => printReport(describeResult(result)))
 
@@ -104,6 +107,15 @@ export async function findAffectedCode(results, dependencies, projectDir, source
 }
 
 /** @typedef {(prompt: string, otherFolders?: string[]) => Promise<Answer>} Ask  asks Claude about the project */
+
+/**
+ * Every run of Claude gets the files of the project. When they are in Claude's cache, they cost a twentieth. But runs
+ * that start at the same time cannot use what the others put there, so one run comes first and only reads the files.
+ * @param {Ask} ask
+ */
+async function fillCache(ask) {
+  await ask(READ_ONLY_PROMPT).catch(() => null) // When something is wrong with Claude, the next runs will say it
+}
 
 /**
  * @param {Result} result

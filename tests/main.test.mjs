@@ -299,6 +299,23 @@ test('shows every place under the upgrade that it belongs to', async t => {
   ])
 })
 
+test('lets Claude read the project once before several runs begin at the same time', async t => {
+  const readCalls = await installFakeClaude(t, { stdout: claudeAnswer([]) })
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g'] // One more than fits into a run
+  const dependencies = Object.fromEntries(names.map(name => [name, '^1.0.0']))
+  const downloads = names.flatMap(name => [
+    [latestOf(name), { version: '2.0.0', repository: `owner/${name}` }],
+    [versionsOf(name), published('1.0.0', '2.0.0')],
+    [`https://api.github.com/repos/owner/${name}/releases?per_page=100&page=1`, [{ tag_name: 'v2.0.0', body: 'New' }]],
+  ])
+  await run(t, [], { files: { 'package.json': { dependencies } }, downloads: Object.fromEntries(downloads) })
+
+  const calls = await readCalls()
+  assert.equal(calls.length, 4) // Reading, two groups, and all upgrades together
+  assert.match(calls[0].prompt, /^Read the files of the project above\./)
+  assert.ok(calls.every(call => call.systemPrompt === calls[0].systemPrompt))
+})
+
 test('lets a small model shorten long release notes first', async t => {
   const longNote = { tag_name: 'v19.0.0', body: `Removed ReactDOM.render\n${'Thanks to everybody. '.repeat(500)}` }
   const readCalls = await installFakeClaude(t, { stdout: { ...claudeAnswer([]), result: '- 19.0.0: removed render' } })

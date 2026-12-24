@@ -74,6 +74,7 @@ const ALWAYS = [
   ['--setting-sources', 'user'], // the user's settings can hold the login; a project's settings could run a command
   ['--strict-mcp-config'], // no MCP servers
   ['--no-session-persistence'], // keep these runs out of the user's list of sessions
+  ['--effort', 'medium'], // a higher one that the user has set for other work could cost several times as much
 ].flat()
 
 const ANSWERS_WITH_PLACES = ['--json-schema', JSON.stringify(ANSWER_SCHEMA)]
@@ -82,7 +83,7 @@ const ANSWERS_WITH_PLACES = ['--json-schema', JSON.stringify(ANSWER_SCHEMA)]
 // files, but only in the folder where Claude runs.
 const CAN_READ = ['--tools', 'Read,Grep,Glob', '--permission-mode', 'dontAsk']
 const CAN_EDIT = ['--tools', 'Read,Grep,Glob,Edit,Write', '--permission-mode', 'acceptEdits']
-const HAS_NO_TOOLS = ['--tools', '']
+const ONLY_WRITES = ['--tools', '', '--model', 'haiku', '--system-prompt', 'You read long texts and shorten them.']
 
 /** Claude Code, and what it has cost so far */
 export class ClaudeCode {
@@ -118,12 +119,12 @@ export class ClaudeCode {
   }
 
   /**
-   * Lets a small, cheap model write a text.
+   * Lets a small, cheap model shorten a text.
    * @param {string} prompt
    * @returns {Promise<string>}
    */
-  async write(prompt) {
-    const { result } = await this.#run(prompt, tmpdir(), [...HAS_NO_TOOLS, '--model', 'haiku'])
+  async shorten(prompt) {
+    const { result } = await this.#run(prompt, tmpdir(), ONLY_WRITES)
     return result
   }
 

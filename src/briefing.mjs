@@ -46,7 +46,7 @@ export async function writeBriefing(upgrade, notes, importLines, claude) {
  */
 async function summarize(upgrade, notes, claude) {
   const everything = [notes.guidesText, notes.text].filter(text => text !== '').join('\n\n')
-  return everything.length <= SHORT_ENOUGH ? everything : claude.write(summaryPrompt(upgrade, notes))
+  return everything.length <= SHORT_ENOUGH ? everything : claude.shorten(summaryPrompt(upgrade, notes))
 }
 
 /**

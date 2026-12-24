@@ -29,11 +29,12 @@ import { breakingReleases, compareVersions, formatVersion, isSameMinor } from '.
  * @property {string | null} problem  the failed download that made this incomplete: "api.github.com answered HTTP 403"
  */
 
-// Limits in characters. Both texts together are about 35,000 tokens, a small part of what Claude can read at once.
-const NOTES_LIMIT = 60_000
-const BREAKING_RELEASES_LIMIT = 45_000 // the part of it that all breaking releases share
-const OTHER_RELEASE_LIMIT = 10_000 // for each of the other releases
-const GUIDES_LIMIT = 80_000
+// Limits in characters. Both texts together are about 80,000 tokens. The model that shortens them costs more when there
+// are over 100,000.
+const NOTES_LIMIT = 130_000
+const BREAKING_RELEASES_LIMIT = 100_000 // the part of it that all breaking releases share
+const OTHER_RELEASE_LIMIT = 15_000 // for each of the other releases
+const GUIDES_LIMIT = 150_000
 
 /**
  * Collects the release notes and the migration guides. Release notes come from GitHub releases and from the changelog.

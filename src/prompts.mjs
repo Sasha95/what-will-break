@@ -34,6 +34,9 @@ export function systemPrompt({ text, leftOut }) {
   ])
 }
 
+/** Lets Claude read the project before the first real question */
+export const READ_ONLY_PROMPT = `Read the files of the project above. The questions about them come later, so report no places and no remarks now.`
+
 /**
  * What is known about an upgrade before Claude looks at the project.
  * @typedef {object} UpgradeFacts

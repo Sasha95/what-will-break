@@ -118,12 +118,12 @@ test('gives long guides an equal share and leaves short ones as they are', async
     [VERSIONS]: published('1.0.0', '2.0.0', '3.0.0', '4.0.0'),
     [FILES]: fileList('docs/migrate-to-2.md', 'docs/migrate-to-3.md', 'docs/migrate-to-4.md'),
     [`${RAW}/docs/migrate-to-2.md`]: 'A short guide.',
-    [`${RAW}/docs/migrate-to-3.md`]: 'A line for 3\n'.repeat(10_000),
-    [`${RAW}/docs/migrate-to-4.md`]: 'A line for 4\n'.repeat(10_000),
+    [`${RAW}/docs/migrate-to-3.md`]: 'A line for 3\n'.repeat(15_000),
+    [`${RAW}/docs/migrate-to-4.md`]: 'A line for 4\n'.repeat(15_000),
   })
   const { guidesText } = await collectReleaseNotes(createUpgrade('1.0.0', '4.0.0'))
   const count = text => guidesText.split(text).length - 1
-  assert.ok(guidesText.length > 79_000 && guidesText.length < 81_000, `${guidesText.length} characters`)
+  assert.ok(guidesText.length > 149_000 && guidesText.length < 151_000, `${guidesText.length} characters`)
   assert.equal(count('A short guide.'), 1)
   assert.equal(count('A line for 3'), count('A line for 4'))
   assert.equal(count('The rest of this text was left out'), 2)
@@ -139,17 +139,16 @@ test('keeps a part of every breaking release, however long the notes are', () =>
   const longNotes = [...breaking, '18.1.0', '18.2.0', '18.2.1'].map(version => note(version, 'A line.\n', 10_000))
   const { text, versions } = fitIntoPrompt(longNotes, breaking.map(v))
 
-  assert.ok(text.length < 61_000, `${text.length} characters`)
+  assert.ok(text.length < 131_000, `${text.length} characters`)
   assert.equal(text.match(/The rest of this text was left out/g)?.length, versions.length)
   assert.deepEqual(versions.map(formatVersion), ['15.0.0', '16.0.0', '17.0.0', '18.0.0', '18.1.0', '19.0.1'])
 })
 
 test('uses the room that is left for shorter notes', () => {
-  const minors = ['1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.7.0'].map(version =>
-    note(version, 'x', 9_000),
-  )
-  const { versions } = fitIntoPrompt([...minors, note('1.7.1', 'A short fix')], [])
-  assert.deepEqual(versions.map(formatVersion), ['1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0', '1.6.0', '1.7.1'])
+  const names = Array.from({ length: 10 }, (_, index) => `1.${index}.0`)
+  const minors = names.map(version => note(version, 'x', 14_000)) // The last one does not fit any more
+  const { versions } = fitIntoPrompt([...minors, note('1.9.1', 'A short fix')], [])
+  assert.deepEqual(versions.map(formatVersion), [...names.slice(0, 9), '1.9.1'])
 })
 
 test('leaves out where GitHub links lead to, and keeps the other links', () => {
