@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { summaryPrompt, systemPrompt, togetherPrompt, upgradesPrompt } from '../src/check/prompts.mjs'
+import { READ_ONLY_PROMPT, summaryPrompt, systemPrompt, togetherPrompt, upgradesPrompt } from '../src/check/prompts.mjs'
 import { createDependency, createUpgrade } from './helpers.mjs'
 
 /** @type {import('../src/changes/release-notes.mjs').CollectedNotes} */
@@ -16,6 +16,7 @@ const REACT = {
   unpacked: null,
 }
 const ESLINT = { ...REACT, upgrade: createUpgrade('8.0.0', '10.0.0', ['eslint']), changes: '- removed .eslintrc' }
+const NOTHING_NEEDED = { conflicts: [], missingPeers: [], node: null }
 
 test('shows Claude the project before every question', () => {
   const complete = systemPrompt({ text: '<file path="a.js">…</file>', leftOut: [] })
@@ -28,6 +29,17 @@ test('shows Claude the project before every question', () => {
     incomplete,
     /<other_files>\nsrc\/0\.js\n[^]*\nsrc\/299\.js\n… and 2 more, which Glob can find\n<\/other_files>/,
   )
+})
+
+test('begins all questions about the project in the same way, so that they can share the cache', () => {
+  const upgrades = [REACT.upgrade, ESLINT.upgrade]
+  const questions = [
+    READ_ONLY_PROMPT,
+    upgradesPrompt([REACT], [ESLINT.upgrade]),
+    togetherPrompt(upgrades, NOTHING_NEEDED, '', []),
+  ]
+  const beginnings = questions.map(question => question.slice(0, 25)) // Claude Code looks at the first 21 characters
+  assert.equal(new Set(beginnings).size, 1)
 })
 
 test('gives Claude the upgrades and everything that is known about them', () => {
@@ -124,7 +136,7 @@ test('the question about all upgrades has what is already known', () => {
   assert.match(prompt, /<package_json_changes>\n- type: "module"\n/)
   assert.match(prompt, /<known_places>\nsrc\/main\.js:3 render\n<\/known_places>/)
 
-  const nothingKnown = togetherPrompt([REACT.upgrade], { conflicts: [], missingPeers: [], node: null }, '', [])
+  const nothingKnown = togetherPrompt([REACT.upgrade], NOTHING_NEEDED, '', [])
   assert.doesNotMatch(nothingKnown, /What npm says|<package_json_changes>/)
   assert.match(nothingKnown, /<known_places>\n\(none\)\n/)
 })

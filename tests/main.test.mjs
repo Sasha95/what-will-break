@@ -313,7 +313,7 @@ test('lets Claude read the project once before several runs begin at the same ti
 
   const calls = await readCalls()
   assert.equal(calls.length, 4) // Reading, two groups, and all upgrades together
-  assert.match(calls[0].prompt, /^Read the files of the project above\./)
+  assert.match(calls[0].prompt, /^This is about the project above\. Read its files\./)
   assert.ok(calls.every(call => call.systemPrompt === calls[0].systemPrompt))
 })
 

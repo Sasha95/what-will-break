@@ -11,6 +11,10 @@ import { formatVersion } from '../upgrades/versions.mjs'
 const MAX_IMPORT_LINES = 100
 const MAX_FILE_NAMES = 300
 
+// All questions about the project begin like this. Claude Code puts a mark in front of the system prompt that depends on
+// the first words of the question, and runs can share what is in Claude's cache only when they have the same mark.
+const SAME_BEGINNING = 'This is about the project above.'
+
 /**
  * What Claude is told before every question about the project.
  * @param {{ text: string, leftOut: string[] }} files  from describeFiles
@@ -36,7 +40,7 @@ export function systemPrompt({ text, leftOut }) {
 }
 
 /** Lets Claude read the project before the first real question */
-export const READ_ONLY_PROMPT = `Read the files of the project above. The questions about them come later, so report no places and no remarks now.`
+export const READ_ONLY_PROMPT = `${SAME_BEGINNING} Read its files. The questions about them come later, so report no places and no remarks now.`
 
 /**
  * What is known about an upgrade before Claude looks at the project.
@@ -57,7 +61,7 @@ export const READ_ONLY_PROMPT = `Read the files of the project above. The questi
 export function upgradesPrompt(upgrades, otherUpgrades) {
   const withoutNotes = upgrades.filter(({ unpacked }) => unpacked !== null)
   return joinParts([
-    `Find the code in this project that breaks when these npm packages are upgraded:
+    `${SAME_BEGINNING} Find the code in it that breaks when these npm packages are upgraded:
 ${listPackages(upgrades.map(({ upgrade }) => upgrade))}`,
 
     otherUpgrades.length > 0 &&
@@ -171,7 +175,7 @@ export function togetherPrompt(upgrades, { node, missingPeers, conflicts }, mani
   const facts = [nodeVersion, ...missingLines, ...conflictLines].filter(Boolean)
 
   return joinParts([
-    `These npm packages of this project are all upgraded at the same time:
+    `${SAME_BEGINNING} These npm packages are all upgraded at the same time:
 ${listPackages(upgrades)}`,
 
     `Each upgrade was already checked on its own, against its release notes. Now look at the project as a whole. Find what breaks because of the combination, and what belongs to no single package, so that nobody looked at it.`,

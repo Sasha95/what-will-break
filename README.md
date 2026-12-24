@@ -80,7 +80,7 @@ what-will-break picks the scripts by their names, and leaves out the ones that n
 | `--markdown <file>` | Also writes the report to a file, as Markdown. |
 | `--ask-again` | Asks Claude again, although the code is the same as in the last run. Otherwise its answers are kept for a day, so `--fix` does not pay again for the check that you have just read. |
 
-what-will-break uses the model that you have set in Claude Code. `ANTHROPIC_MODEL=sonnet what-will-break` uses another one.
+what-will-break uses the model that you have set in Claude Code, at medium effort. `ANTHROPIC_MODEL=sonnet CLAUDE_CODE_EFFORT_LEVEL=high what-will-break` changes both.
 
 The exit code tells scripts what came out:
 
