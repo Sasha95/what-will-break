@@ -70,6 +70,44 @@ Reading the code is not enough to find everything. Some problems only show when 
 
 `--fix` does the same, and puts the result into a new branch of your repository, `upgrade-dependencies`: one commit with the new versions, one with the code. Your files and your current branch stay as they are, so you can look at everything first: `git show upgrade-dependencies`.
 
+This is shortened from a real run in a [public Vue app](https://github.com/mutoe/vue3-realworld-example-app):
+
+```
+$ what-will-break --fix
+…
+Upgrading 24 packages in the copy…
+Claude is changing the code (19 places)…
+Running the scripts of the project…
+  build passes (2 seconds)
+  type-check fails (2 seconds)
+  lint fails (2 seconds)
+  test:unit fails (4 seconds)
+Claude is looking at what fails: type-check, lint, test:unit…
+Running the scripts of the project…
+  build passes (1 second)
+  type-check passes (2 seconds)
+  lint fails (8 seconds)
+  test:unit passes (4 seconds)
+Claude is looking at what fails: lint…
+Running the scripts of the project…
+  build passes (1 second)
+  type-check passes (2 seconds)
+  lint passes (6 seconds)
+  test:unit passes (4 seconds)
+
+The upgrade in a copy of the project
+  …
+  Not the latest version, because the project does not work with it yet:
+  - typescript 5.9.3 instead of 7.1.2: TypeScript 7 no longer exports the JavaScript compiler API that vue-tsc, typescript-eslint (peer >=4.8.4 <6.1.0) and Cypress need, …
+
+  18 more places had to change:
+
+  src/utils/test/test.utils.ts:39  RenderOptions
+    `RenderOptions` is now generic, `RenderOptions<C>`, and its props and slots are typed from the component, so the bare type no longer compiles.
+    Fix: The `renderOptions` overloads now return `RenderOptions<any>`. This matches the untyped props and slots of the old type and stays assignable to every component's `render()`.
+  …
+```
+
 what-will-break picks the scripts by their names. It leaves out the ones that never end, or that need a browser or Docker, and next to `test` also variants like `test:mysql`. You can name the scripts yourself: `--scripts test,lint`.
 
 ### Other options
@@ -126,9 +164,20 @@ jobs:
 
 ## How well it works
 
-It was tested on three public projects: an Express API [in JavaScript](https://github.com/hagopj13/node-express-boilerplate), one [in TypeScript](https://github.com/edwinhern/express-typescript), and a [Next.js starter with Tailwind](https://github.com/theodorusclarence/ts-nextjs-tailwind-starter). First every dependency was really upgraded, and everything that then stopped working or behaved differently was written down: 46 breakages. Version 0.1 only read the code, and it named 43 of them. The other three only show when the tests or the linter run, which is why version 0.2 has `--try`.
+It was tested on four public projects. First every dependency was really upgraded by hand, and everything that then stopped working or behaved differently was written down. Then `--fix` had to find the same things and repair them:
 
-The first two projects helped to improve the tool. The third one did not, and there it named 22 of 24.
+| Project | Breakages | Found | Time | Price |
+| --- | --- | --- | --- | --- |
+| [Express API in JavaScript](https://github.com/hagopj13/node-express-boilerplate) | 14 | 14 | 11 minutes | $2.90 |
+| [Express API in TypeScript](https://github.com/edwinhern/express-typescript) | 8 | 8 | 7 minutes | $1.55 |
+| [Next.js starter with Tailwind](https://github.com/theodorusclarence/ts-nextjs-tailwind-starter) | 24 | 23 | 13 minutes | $3.01 |
+| [Vue app](https://github.com/mutoe/vue3-realworld-example-app) | 18 | 15 | 17 minutes | $5.43 |
+
+In the new branches, all builds, type checks, linters and tests of these projects passed. Only one linter did not, and it had failed before the upgrade too.
+
+The first three projects also helped to improve the tool. The Vue app did not, and this was the first run on it, so it shows best what to expect from an unknown project. The tool has learned from it since then: a second run also named a command that a small upgrade had removed, and the files that the linter had repaired by itself.
+
+The prices are what the runs of Claude Code cost with an API key. A subscription covers them. The check alone, without `--fix`, cost $1.21 to $2.04.
 
 ## How it works
 
@@ -162,6 +211,7 @@ The first two projects helped to improve the tool. The third one did not, and th
 
 - Only packages from the public npm registry. Dependencies from private registries, `file:`, `git` and `workspace:` ones and aliases like `npm:other-package@1.0.0` are skipped with a message.
 - It checks `dependencies`, `devDependencies` and `optionalDependencies`, but not `peerDependencies`.
+- Small upgrades, like 1.2 → 1.3, are not checked one by one. Claude only sees what changed in their `package.json`. With `--try` and `--fix`, the scripts run with them too.
 - About 150,000 characters of code fit into a question. In a larger project, Claude gets the settings and the files that import the packages, and looks for the rest itself.
 - A migration guide that is spread over several web pages is read only in part: one page per breaking release, without the pages it links to.
 - Release notes come from the repository that the latest version names. When a project has moved to another one, the notes of older versions can be missing, and the report names those versions.
