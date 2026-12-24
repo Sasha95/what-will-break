@@ -47,6 +47,7 @@ import { findSilencedChecks } from './silenced-checks.mjs'
  * @typedef {object} ChangedProject
  * @property {string[]} silencedChecks  where Claude has switched off a check instead of repairing the code
  * @property {string[]} changedFiles
+ * @property {string[]} changedByScripts  the ones of them that the scripts of the project have changed themselves
  * @property {string | null} branch  the new branch with the result, null when it is not kept
  */
 
@@ -171,6 +172,7 @@ export async function runTrial(trial, results, together, claude) {
     setBack: [],
     silencedChecks: [],
     changedFiles: [],
+    changedByScripts: [],
     branch: null,
     problem: null,
   }
@@ -201,6 +203,7 @@ export async function runTrial(trial, results, together, claude) {
   )
   result.silencedChecks = await findSilencedChecks(copy)
   result.changedFiles = await projectCopy.listChangedFiles(copy)
+  result.changedByScripts = result.changedFiles.filter(file => copy.changedByScripts.has(file))
   if (keepsResult) result.branch = await projectCopy.createBranch(copy, BRANCH_NAME)
   return result
 }

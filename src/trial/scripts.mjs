@@ -1,9 +1,12 @@
 // Runs the scripts of the project before and after the upgrade, and finds out which problems are new.
 
 import { join } from 'node:path'
+import { isSnapshot } from '../project/source-files.mjs'
 import { runCommand } from './commands.mjs'
+import { acceptChangesOfScripts, listChangedFiles } from './project-copy.mjs'
 
 /** @typedef {import('./choose-scripts.mjs').Script} Script */
+/** @typedef {import('./project-copy.mjs').ProjectCopy} ProjectCopy */
 
 /**
  * How a script ended.
@@ -17,6 +20,9 @@ import { runCommand } from './commands.mjs'
  */
 
 const MAX_SECONDS = 10 * 60
+
+// Usually the scripts run as if they were in CI. But there, test runners do not write snapshots that are missing.
+const OUTSIDE_OF_CI = { CI: '', GITHUB_ACTIONS: '' }
 
 /**
  * Runs scripts one after the other, because they can get in each other's way.
@@ -37,37 +43,55 @@ export async function runScripts(scripts, projectFolder, onResult) {
 }
 
 /**
- * Runs the same scripts again, after the upgrade.
+ * Runs the same scripts again in the copy, after the upgrade.
  * @param {ScriptResult[]} before  how they ended before the upgrade
- * @param {string} projectFolder
+ * @param {ProjectCopy} copy
  * @param {(result: ScriptResult) => void} onResult  is called after each script
  * @returns {Promise<ScriptResult[]>}
  */
-export async function runScriptsAgain(before, projectFolder, onResult) {
+export async function runScriptsAgain(before, copy, onResult) {
+  const canMissSnapshots = (await listChangedFiles(copy)).some(isSnapshot)
   const results = []
   for (const resultBefore of before) {
-    const { script, seconds } = resultBefore
-    const maxSeconds = Math.min(MAX_SECONDS, 60 + 3 * seconds) // A script that takes much longer now is stuck
-    const run = command => runScript(command, join(projectFolder, script.folder), maxSeconds)
-
-    let ended = await run(script.command)
-    // Without a problem before the upgrade, everything that the fixer changes has to do with the upgrade
-    const usesFixer = !ended.hasPassed && resultBefore.hasPassed && script.fixer !== null
-    if (usesFixer) {
-      await run(script.fixer)
-      ended = await run(script.command)
-    }
-    const result = {
-      ...ended,
-      script,
-      failedBefore: !resultBefore.hasPassed,
-      hasNewProblem: hasNewProblem(ended, resultBefore),
-      hasUsedFixer: usesFixer,
-    }
+    const result = await runScriptAgain(resultBefore, copy.folder, canMissSnapshots)
     results.push(result)
     onResult(result)
   }
+  await acceptChangesOfScripts(copy)
   return results
+}
+
+/**
+ * Runs a script again. When it fails, the tools of the project can help: a linter can repair the code itself, and a
+ * test runner can write the snapshots that Claude has removed because they were old.
+ * @param {ScriptResult} before
+ * @param {string} projectFolder
+ * @param {boolean} canMissSnapshots  whether the upgrade has changed snapshots until now
+ * @returns {Promise<ScriptResult>}
+ */
+async function runScriptAgain(before, projectFolder, canMissSnapshots) {
+  const { script, seconds } = before
+  const maxSeconds = Math.min(MAX_SECONDS, 60 + 3 * seconds) // A script that takes much longer now is stuck
+  const run = (command, variables) => runScript(command, join(projectFolder, script.folder), maxSeconds, variables)
+
+  let ended = await run(script.command)
+  // Without a problem before the upgrade, everything that the fixer changes has to do with the upgrade
+  const usesFixer = !ended.hasPassed && before.hasPassed && script.fixer !== null
+  if (usesFixer) {
+    await run(script.fixer)
+    ended = await run(script.command)
+  }
+  if (!ended.hasPassed && canMissSnapshots && /snapshot/i.test(ended.output)) {
+    await run(script.command, OUTSIDE_OF_CI)
+    ended = await run(script.command)
+  }
+  return {
+    ...ended,
+    script,
+    failedBefore: !before.hasPassed,
+    hasNewProblem: hasNewProblem(ended, before),
+    hasUsedFixer: usesFixer,
+  }
 }
 
 /**
@@ -75,8 +99,8 @@ export async function runScriptsAgain(before, projectFolder, onResult) {
  * push them out of the report and of what Claude gets to see.
  * @type {typeof runCommand}
  */
-async function runScript(command, folder, maxSeconds) {
-  const result = await runCommand(command, folder, maxSeconds)
+async function runScript(command, folder, maxSeconds, variables) {
+  const result = await runCommand(command, folder, maxSeconds, variables)
   const isTable = line => line.split('|').length > 5 // File | % Stmts | % Branch | % Funcs | % Lines | Uncovered Lines
   const lines = result.output.split('\n').filter(line => !isTable(line))
   return { ...result, output: lines.join('\n') }

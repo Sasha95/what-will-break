@@ -38,6 +38,14 @@ export function isCode(path) {
   return CODE.test(path)
 }
 
+/**
+ * Whether a test runner has written the file, to compare with it the next time: "__snapshots__/app.test.js.snap"
+ * @param {string} path
+ */
+export function isSnapshot(path) {
+  return path.endsWith('.snap')
+}
+
 /** @param {string} path */
 function isSourceFile(path) {
   const isText = isCode(path) || OTHER_TEXT.test(path) || WITHOUT_EXTENSION.test(path)

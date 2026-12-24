@@ -66,7 +66,7 @@ Reading the code is not enough to find everything. Some problems only show when 
 
 1. It copies the project into a temporary folder, installs its packages there, and runs its scripts: the builds, type checks, linters and tests from `package.json`. What fails now is not the fault of the upgrade.
 2. It installs the new versions, and lets Claude change the places that the check has found.
-3. It runs the scripts again. Claude sees what fails, repairs it, and the scripts run again, up to five times. When the output does not show the cause, for example because a test only hangs, Claude can make the code print more until it knows. When a package does not work with the new version of another one yet, like a tool that cannot load TypeScript 7, the other one gets the newest version that works, and the report says why.
+3. It runs the scripts again. Claude sees what fails, repairs it, and the scripts run again, up to five times. When the output does not show the cause, for example because a test only hangs, Claude can make the code print more until it knows. When a snapshot is out of date, the test runner writes a new one, and the report names it. When a package does not work with the new version of another one yet, like a tool that cannot load TypeScript 7, the other one gets the newest version that works, and the report says why.
 
 `--fix` does the same, and puts the result into a new branch of your repository, `upgrade-dependencies`: one commit with the new versions, one with the code. Your files and your current branch stay as they are, so you can look at everything first: `git show upgrade-dependencies`.
 

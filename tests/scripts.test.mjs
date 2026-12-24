@@ -1,19 +1,26 @@
 import assert from 'node:assert/strict'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { acceptChanges, ignoreNewFiles, listChangedFiles } from '../src/trial/project-copy.mjs'
 import { runScripts, runScriptsAgain } from '../src/trial/scripts.mjs'
-import { createFolder } from './helpers.mjs'
+import { asCopy, createRepository } from './helpers.mjs'
 
 /** Runs a script before and after a change of the project */
 async function runTwice(t, { files, command, fixer = null, change }) {
-  const folder = await createFolder(t, files)
+  const folder = await createRepository(t, files)
+  const copy = asCopy(folder)
   const node = code => [process.execPath, '-e', `const { readFileSync, writeFileSync } = require('node:fs'); ${code}`]
   const script = { name: 'lint', command: node(command), fixer: fixer && node(fixer), folder: '' }
   const before = await runScripts([script], folder, () => {})
-  for (const [file, text] of Object.entries(change)) await writeFile(join(folder, file), text)
-  const [after] = await runScriptsAgain(before, folder, () => {})
-  return { folder, before: before[0], after }
+  await ignoreNewFiles(copy)
+  for (const [file, text] of Object.entries(change)) {
+    if (text === null) await rm(join(folder, file))
+    else await writeFile(join(folder, file), text)
+  }
+  await acceptChanges(copy)
+  const [after] = await runScriptsAgain(before, copy, () => {})
+  return { folder, copy, before: before[0], after }
 }
 
 const printsProblems = `
@@ -60,12 +67,38 @@ test('lets the fixer of the project repair what it can', async t => {
     fixer: "writeFileSync('problems.txt', '')",
     change: { 'problems.txt': 'Replace " with \'\n' },
   }
-  const { folder, after } = await runTwice(t, project)
+  const { folder, copy, after } = await runTwice(t, project)
   assert.deepEqual([after.hasPassed, after.hasUsedFixer], [true, true])
+  assert.deepEqual([...copy.changedByScripts], ['problems.txt'])
   assert.equal(await readFile(join(folder, 'problems.txt'), 'utf8'), '')
 
   // With problems before the upgrade, the fixer would change code that has nothing to do with it
   const withOldProblems = { ...project, files: { 'problems.txt': 'Unexpected var\n' } }
   const second = await runTwice(t, withOldProblems)
   assert.deepEqual([second.after.hasPassed, second.after.hasUsedFixer], [false, false])
+})
+
+// Like Jest and Vitest: writes a snapshot that is missing, but not in CI, and never changes an old one
+const comparesWithSnapshot = `
+  const text = readFileSync('app.txt', 'utf8')
+  let snapshot = null
+  try { snapshot = readFileSync('app.snap', 'utf8') } catch {}
+  if (snapshot === null && !process.env.CI) writeFileSync('app.snap', text)
+  else if (snapshot !== text) {
+    console.log('Snapshot mismatched')
+    process.exitCode = 1
+  }
+  writeFileSync('report.txt', 'Done')`
+
+test('lets the test runner write the snapshots that were removed', async t => {
+  const project = { files: { 'app.txt': 'old', 'app.snap': 'old' }, command: comparesWithSnapshot }
+  const { folder, copy, after } = await runTwice(t, { ...project, change: { 'app.txt': 'new', 'app.snap': null } })
+  assert.equal(after.hasPassed, true)
+  assert.equal(await readFile(join(folder, 'app.snap'), 'utf8'), 'new')
+  assert.deepEqual(await listChangedFiles(copy), ['app.snap', 'app.txt']) // But not the report
+
+  // Whether another output is right, only Claude or a person can tell
+  const second = await runTwice(t, { ...project, change: { 'app.txt': 'new' } })
+  assert.equal(second.after.hasPassed, false)
+  assert.equal(await readFile(join(second.folder, 'app.snap'), 'utf8'), 'old')
 })

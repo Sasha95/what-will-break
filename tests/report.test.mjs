@@ -9,6 +9,7 @@ const EMPTY_TRIAL = {
   setBack: [],
   silencedChecks: [],
   changedFiles: [],
+  changedByScripts: [],
   branch: null,
   problem: null,
 }
@@ -35,5 +36,27 @@ test('tells new problems of the scripts from old ones', () => {
     },
     { type: 'output', title: 'Fails in another way than before the upgrade: test', output: 'Output of test' },
     { type: 'output', title: 'Fails with the new versions: unit', output: 'Output of unit' },
+  ])
+})
+
+test('names what the scripts have changed themselves, and new snapshots', () => {
+  const changedByScripts = Array.from({ length: 12 }, (_, index) => `src/${index}.js`)
+  const changedFiles = [...changedByScripts, 'package.json', 'src/app.test.js.snap']
+  const [, ...blocks] = describeTrial({ ...EMPTY_TRIAL, changedFiles, changedByScripts })
+  const names = 'src/0.js, src/1.js, src/2.js, src/3.js, src/4.js, src/5.js, src/6.js, src/7.js, src/8.js, src/9.js'
+  assert.deepEqual(blocks, [
+    {
+      type: 'text',
+      lines: [
+        '14 files changed.',
+        `The scripts of the project changed 12 of them, like a linter that repairs code: ${names} and 2 more.`,
+        'Nothing has checked the result, because no script of the project could.',
+      ],
+    },
+    {
+      type: 'list',
+      title: 'Look at these snapshots, because the tests compare with them from now on:',
+      items: ['src/app.test.js.snap'],
+    },
   ])
 })

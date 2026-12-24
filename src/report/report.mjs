@@ -1,5 +1,6 @@
 // What the report says. How it looks is up to terminal.mjs and markdown.mjs.
 
+import { isSnapshot } from '../project/source-files.mjs'
 import { compareVersions, formatVersion } from '../upgrades/versions.mjs'
 
 /** @typedef {import('../check/check.mjs').Result} Result */
@@ -24,6 +25,7 @@ import { compareVersions, formatVersion } from '../upgrades/versions.mjs'
  */
 
 const LAST_LINES = 20 // The end of an output usually says what is wrong
+const MAX_FILE_NAMES = 10 // in one sentence
 
 /** @returns {Heading} */
 const heading = text => ({ type: 'heading', text })
@@ -181,7 +183,8 @@ export function describeTogether({ node, missingPeers, conflicts, answer, notChe
  * @param {TrialResult} trial
  * @returns {Block[]}
  */
-export function describeTrial({ after, places, remarks, setBack, silencedChecks, changedFiles, problem }) {
+export function describeTrial(trial) {
+  const { after, places, remarks, setBack, silencedChecks, changedFiles, changedByScripts, problem } = trial
   const names = results => joinWords(results.map(({ script }) => script.name))
   const passing = after.filter(({ hasPassed }) => hasPassed)
   const failingAsBefore = after.filter(({ hasPassed, hasNewProblem }) => !hasPassed && !hasNewProblem)
@@ -189,6 +192,8 @@ export function describeTrial({ after, places, remarks, setBack, silencedChecks,
 
   const facts = [
     changedFiles.length > 0 && `${count(changedFiles.length, 'file')} changed.`,
+    changedByScripts.length > 0 &&
+      `The scripts of the project changed ${changedByScripts.length} of them, like a linter that repairs code: ${listSome(changedByScripts)}.`,
     after.length === 0 && 'Nothing has checked the result, because no script of the project could.',
     passing.length > 0 && `Passes with the new versions: ${names(passing)}.`,
     failingAsBefore.length > 0 && `Fails in the same way as before the upgrade: ${names(failingAsBefore)}.`,
@@ -208,6 +213,10 @@ export function describeTrial({ after, places, remarks, setBack, silencedChecks,
   }
   if (places.length > 0) blocks.push(text(`${count(places.length, 'more place')} had to change:`))
   blocks.push(...places.map(placeToChange), ...describeRemarks(remarks))
+  const snapshots = changedFiles.filter(isSnapshot)
+  if (snapshots.length > 0) {
+    blocks.push(list('Look at these snapshots, because the tests compare with them from now on:', snapshots))
+  }
   if (silencedChecks.length > 0) {
     blocks.push(list('Look at these changes, because they switch off a check:', silencedChecks))
   }
@@ -281,6 +290,15 @@ function nameWithTarget({ name, target }) {
  */
 export function count(number, word) {
   return `${number} ${word}${number === 1 ? '' : 's'}`
+}
+
+/**
+ * "a.js, b.js and 7 more"
+ * @param {string[]} files
+ */
+function listSome(files) {
+  if (files.length <= MAX_FILE_NAMES) return joinWords(files)
+  return joinWords([...files.slice(0, MAX_FILE_NAMES), `${files.length - MAX_FILE_NAMES} more`])
 }
 
 /**

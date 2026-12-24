@@ -5,7 +5,7 @@ import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { printProgress, printScript } from '../report/terminal.mjs'
 import { readTextInside } from '../tools/files.mjs'
-import { acceptChanges, ignoreNewFiles, listChangedFiles } from './project-copy.mjs'
+import { acceptChanges, listChangedFiles } from './project-copy.mjs'
 import { runScriptsAgain } from './scripts.mjs'
 
 /** @typedef {import('./project-copy.mjs').ProjectCopy} ProjectCopy */
@@ -30,8 +30,7 @@ export async function runWithTemporaryCode({ copy, before }, failures) {
   const scripts = failures.map(({ script }) => script)
   printProgress(`Running ${scripts.map(({ name }) => name).join(', ')} with code that prints more…`)
   const beforeThem = before.filter(({ script }) => scripts.includes(script))
-  const results = await runScriptsAgain(beforeThem, copy.folder, printScript)
-  await ignoreNewFiles(copy)
+  const results = await runScriptsAgain(beforeThem, copy, printScript)
   await removeTemporaryCode(copy)
   await acceptChanges(copy)
   return results.filter(({ hasNewProblem }) => hasNewProblem)

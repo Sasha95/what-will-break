@@ -21,9 +21,10 @@ const MAX_OUTPUT = 1_000_000 // characters
  * @param {string[]} command  the program and its arguments
  * @param {string} folder
  * @param {number} maxSeconds  after this time it is stopped, and has not passed
+ * @param {Record<string, string>} [variables]  environment variables for this command alone
  * @returns {Promise<CommandResult>}
  */
-export function runCommand([program, ...args], folder, maxSeconds) {
+export function runCommand([program, ...args], folder, maxSeconds, variables = {}) {
   return new Promise(resolve => {
     const startedAt = performance.now()
     let output = ''
@@ -34,7 +35,7 @@ export function runCommand([program, ...args], folder, maxSeconds) {
     // that they can be stopped together.
     const child = spawn(program, args, {
       cwd: folder,
-      env: environmentFor(folder),
+      env: { ...environmentFor(folder), ...variables },
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     })

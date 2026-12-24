@@ -3,6 +3,7 @@
 
 import { appendFile, cp, rm } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
+import { isSnapshot } from '../project/source-files.mjs'
 import { readTextInside } from '../tools/files.mjs'
 import { git, gitPaths } from '../tools/git.mjs'
 import { createTemporaryFolder } from '../tools/temporary-folder.mjs'
@@ -13,6 +14,8 @@ import { createTemporaryFolder } from '../tools/temporary-folder.mjs'
  * @property {string} topFolder  the top folder of the repository. In a monorepo it can be above the project folder.
  * @property {string} original  the top folder of the original repository
  * @property {string} start  the commit where the upgrade begins
+ * @property {Set<string>} changedByScripts  the files that the scripts of the project have changed themselves, relative
+ *   to the project folder
  * @property {() => Promise<void>} remove
  */
 
@@ -44,7 +47,7 @@ export async function copyProject(projectDir, withUncommitted) {
 
     const start = (await git(topFolder, 'rev-parse', 'HEAD')).trim()
     const folder = join(topFolder, relative(original, projectDir))
-    return { folder, topFolder, original, start, remove: temporary.remove }
+    return { folder, topFolder, original, start, changedByScripts: new Set(), remove: temporary.remove }
   } catch (error) {
     await temporary.remove()
     throw error
@@ -167,15 +170,27 @@ export function acceptedState({ topFolder }) {
 }
 
 /**
+ * Makes what the scripts have changed a part of the upgrade: a linter can repair files of the project, for example.
+ * @param {ProjectCopy} copy
+ */
+export async function acceptChangesOfScripts(copy) {
+  await ignoreNewFiles(copy)
+  const changed = await gitPaths(copy.folder, 'diff', '--name-only', '--no-renames', '--relative', '-z')
+  changed.forEach(file => copy.changedByScripts.add(file))
+  await acceptChanges(copy)
+}
+
+/**
  * Keeps new files out of the upgrade when nobody has accepted them. After the scripts have run, these are their
- * reports, caches and other results.
+ * reports, caches and other results. Only snapshots belong to the tests.
  * @param {ProjectCopy} copy
  */
 export async function ignoreNewFiles({ topFolder }) {
   const paths = await gitPaths(topFolder, 'ls-files', '-z', '--others', '--exclude-standard')
+  const results = paths.filter(path => !isSnapshot(path))
   await ignoreFiles(
     topFolder,
-    paths.map(path => `/${path.replace(/[*?[\]\\]/g, '\\$&')}`),
+    results.map(path => `/${path.replace(/[*?[\]\\]/g, '\\$&')}`),
   )
 }
 
