@@ -246,6 +246,7 @@ export function claudeAnswer(places, remarks = []) {
     places: places.map(place => ({ ...example, ...place })),
     remarks: remarks.map(text => ({ package: 'react', text })),
     olderVersions: [],
+    memo: '',
   }
   return { type: 'result', is_error: false, result: '', structured_output }
 }

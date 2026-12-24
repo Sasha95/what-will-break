@@ -38,6 +38,12 @@ import { onExit } from './on-exit.mjs'
  */
 
 /**
+ * What Claude says after it has changed files. The places are the ones that it has changed.
+ * @typedef {Answer & { olderVersions: OlderVersion[], memo: string }} ChangeAnswer  memo: what it wants to know the
+ *   next time, because it remembers nothing
+ */
+
+/**
  * What the questions are about.
  * @typedef {object} Project
  * @property {string} folder
@@ -77,7 +83,7 @@ const OLDER_VERSIONS = listOf({ package: TEXT, version: TEXT, reason: TEXT })
 
 const answerWith = properties => ['--json-schema', JSON.stringify(objectWith(properties))]
 const FINDINGS = answerWith({ places: PLACES, remarks: REMARKS })
-const CHANGES = answerWith({ places: PLACES, remarks: REMARKS, olderVersions: OLDER_VERSIONS })
+const CHANGES = answerWith({ places: PLACES, remarks: REMARKS, olderVersions: OLDER_VERSIONS, memo: TEXT })
 
 // "dontAsk" refuses what the user has not allowed, like files outside the project. "acceptEdits" also allows to change
 // files, but only in the folder where Claude runs.
@@ -122,13 +128,12 @@ export class ClaudeCode {
    * @param {string} prompt
    * @param {string} folder
    * @param {string} systemPrompt
-   * @returns {Promise<Answer & { olderVersions: OlderVersion[] }>} the places that Claude has changed, and the packages
-   *   that should get an older version
+   * @returns {Promise<ChangeAnswer>}
    */
   async changeCode(prompt, folder, systemPrompt) {
     const args = [...CAN_EDIT, ...CHANGES, '--system-prompt', systemPrompt]
     const { structured_output: answer } = await this.#run(prompt, folder, args)
-    return { ...(await checkPlaces(answer, folder)), olderVersions: answer.olderVersions }
+    return { ...answer, ...(await checkPlaces(answer, folder)) }
   }
 
   /**

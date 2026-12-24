@@ -6,7 +6,7 @@ import { printProgress, printScript } from '../report/terminal.mjs'
 import { compareVersions } from '../upgrades/versions.mjs'
 import { installAddedPackages, readPackageFiles } from './added-packages.mjs'
 import { installOlderVersions } from './older-versions.mjs'
-import { acceptChanges, acceptedState, deleteEmptiedFiles, findOriginalLine, ignoreNewFiles } from './project-copy.mjs'
+import { acceptChanges, acceptedState, deleteEmptiedFiles, findOriginalLine } from './project-copy.mjs'
 import { applyPrompt, CHANGE_RULES, repairPrompt } from './prompts.mjs'
 import { runScriptsAgain } from './scripts.mjs'
 import { removeTemporaryCode, runWithTemporaryCode } from './temporary-code.mjs'
@@ -37,6 +37,7 @@ import { removeTemporaryCode, runWithTemporaryCode } from './temporary-code.mjs'
  * @property {ChangedPlace[]} places
  * @property {Remark[]} remarks
  * @property {Remark[]} notes  what what-will-break has to say about the changes, like that a package was not added
+ * @property {string} memo  what Claude wants to know when it is asked again
  * @property {SetBack[]} setBack
  * @property {boolean} hasChanged
  */
@@ -57,6 +58,7 @@ export async function repair(trial, known, claude) {
   const places = new Map() // by file and line, because a later repair can change the same place again
   /** @type {Remark[]} */
   let remarks = [] // Claude writes them anew every time, because a repair can settle what was open before
+  let memo = ''
   /** @type {Remark[]} */
   const notes = []
   /** @type {Map<string, SetBack>} */
@@ -75,6 +77,7 @@ export async function repair(trial, known, claude) {
     const changes = await changeCode(trial, installed(), prompt, claude)
     for (const place of changes.places) places.set(addressOf(place), place)
     remarks = changes.remarks
+    memo = changes.memo
     notes.push(...changes.notes)
     for (const older of changes.setBack) setBack.set(older.dependency.name, older)
     return changes.hasChanged
@@ -97,6 +100,7 @@ export async function repair(trial, known, claude) {
         places: [...known.places, ...places.values()],
         remarks: [...known.remarks, ...notes],
         ownRemarks: remarks,
+        memo,
         runsLeft,
       })
       const hasChanged = await change(prompt)
@@ -127,12 +131,9 @@ function addressOf({ file, line }) {
 }
 
 /** @param {Trial} trial */
-async function runScriptsOf({ copy, before }) {
+function runScriptsOf({ copy, before }) {
   printProgress('Running the scripts of the project…')
-  const results = await runScriptsAgain(before, copy.folder, printScript)
-  await ignoreNewFiles(copy)
-  await acceptChanges(copy) // Scripts can also change files that were there before, like a formatter does
-  return results
+  return runScriptsAgain(before, copy, printScript)
 }
 
 /**
@@ -168,6 +169,7 @@ async function changeCode(trial, installed, prompt, claude) {
   return {
     places,
     remarks: answer.remarks,
+    memo: answer.memo,
     notes: [...takenBack, ...older.notes].map(text => ({ package: '', text })),
     setBack: older.setBack,
     hasChanged: (await acceptedState(copy)) !== stateBefore,

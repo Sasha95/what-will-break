@@ -74,7 +74,7 @@ async function tryUpgrade(t, { args = ['--try'], files = {}, manifest, knownPlac
     async changeCode(prompt, folder) {
       prompts.push(prompt)
       const answer = await claude[prompts.length - 1]?.(folder)
-      return { places: [], remarks: [], leftOut: [], olderVersions: [], ...answer }
+      return { places: [], remarks: [], leftOut: [], olderVersions: [], memo: '', ...answer }
     },
   }
   const known = { places: knownPlaces.map(place => ({ ...PLACE, ...place })), remarks: [], leftOut: [] }
@@ -112,7 +112,8 @@ test('changes the known places, then what the tests show, and puts it into a bra
     claude: [
       async folder => {
         await edit(folder, 'index.js', 'render(app)', 'const root = createRoot(app)\nroot.start()')
-        return { places: [PLACE], remarks: [{ package: 'react', text: 'findDOMNode is still there.' }] }
+        const remarks = [{ package: 'react', text: 'findDOMNode is still there.' }]
+        return { places: [PLACE], remarks, memo: 'app is a ref.' }
       },
       async folder => {
         await edit(folder, 'index.js', 'findDOMNode(app)', 'app.current')
@@ -143,6 +144,7 @@ test('changes the known places, then what the tests show, and puts it into a bra
   assert.match(prompts[1], /<output>\n\$ npm run test\nfindDOMNode is not a function\n<\/output>/)
   assert.match(prompts[1], /<known_places>\nindex\.js:2 render\n<\/known_places>/)
   assert.match(prompts[1], /<your_remarks>\n- findDOMNode is still there\.\n<\/your_remarks>/)
+  assert.match(prompts[1], /<your_memo>\napp is a ref\.\n<\/your_memo>/)
 
   assert.deepEqual(outcomeOf(result), ['test passes'])
   assert.deepEqual(
