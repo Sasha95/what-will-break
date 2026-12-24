@@ -17,6 +17,7 @@ const REACT = {
 }
 const ESLINT = { ...REACT, upgrade: createUpgrade('8.0.0', '10.0.0', ['eslint']), changes: '- removed .eslintrc' }
 const NOTHING_NEEDED = { conflicts: [], missingPeers: [], node: null }
+const NOTHING_KNOWN = { places: [], remarks: [] }
 
 test('shows Claude the project before every question', () => {
   const complete = systemPrompt({ text: '<file path="a.js">…</file>', leftOut: [] })
@@ -36,7 +37,7 @@ test('begins all questions about the project in the same way, so that they can s
   const questions = [
     READ_ONLY_PROMPT,
     upgradesPrompt([REACT], [ESLINT.upgrade]),
-    togetherPrompt(upgrades, NOTHING_NEEDED, '', []),
+    togetherPrompt(upgrades, NOTHING_NEEDED, '', NOTHING_KNOWN),
   ]
   const beginnings = questions.map(question => question.slice(0, 25)) // Claude Code looks at the first 21 characters
   assert.equal(new Set(beginnings).size, 1)
@@ -126,16 +127,20 @@ test('the question about all upgrades has what is already known', () => {
     ],
     node: { version: [22, 12, 0], neededBy: [parser] },
   }
-  const knownPlaces = [{ package: 'react', file: 'src/main.js', line: 3, symbol: 'render', change: '', fix: '' }]
-  const prompt = togetherPrompt([REACT.upgrade], requirements, '- type: "module"', knownPlaces)
+  const known = {
+    places: [{ package: 'react', file: 'src/main.js', line: 3, symbol: 'render', change: '', fix: '' }],
+    remarks: [{ package: 'react', text: 'The hooks are deprecated.' }],
+  }
+  const prompt = togetherPrompt([REACT.upgrade], requirements, '- type: "module"', known)
   assert.match(prompt, /\n- react 18\.2\.0 → 19\.1\.0\n/)
   assert.match(prompt, /\n- They need Node 22\.12\.0 or newer\.\n/)
   assert.match(prompt, /\n- vitest 5\.0\.0 needs vite \^8\.0\.0, which is not in package\.json\.\n/)
   assert.match(prompt, /\n- parser 8\.0\.0 needs typescript <6\.1\.0, but would get 7\.1\.2\.\n/)
   assert.match(prompt, /<package_json_changes>\n- type: "module"\n/)
   assert.match(prompt, /<known_places>\nsrc\/main\.js:3 render\n<\/known_places>/)
+  assert.match(prompt, /<known_remarks>\n- The hooks are deprecated\.\n<\/known_remarks>/)
 
-  const nothingKnown = togetherPrompt([REACT.upgrade], NOTHING_NEEDED, '', [])
+  const nothingKnown = togetherPrompt([REACT.upgrade], NOTHING_NEEDED, '', NOTHING_KNOWN)
   assert.doesNotMatch(nothingKnown, /What npm says|<package_json_changes>/)
   assert.match(nothingKnown, /<known_places>\n\(none\)\n/)
 })

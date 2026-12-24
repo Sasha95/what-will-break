@@ -23,8 +23,8 @@ import {
   withDownloads,
 } from './helpers.mjs'
 
-const latestOf = name => `https://registry.npmjs.org/${name}/latest`
-const versionsOf = name => `https://registry.npmjs.org/${name}`
+const versionsOf = name => `https://registry.npmjs.org/${name.replace('/', '%2F')}`
+const latestOf = name => `${versionsOf(name)}/latest`
 const RELEASES = 'https://api.github.com/repos/react/react/releases?per_page=100&page=1'
 const FILES = 'https://api.github.com/repos/react/react/git/trees/HEAD?recursive=1'
 const IN_REPOSITORY = 'https://raw.githubusercontent.com/react/react/HEAD'
@@ -72,6 +72,23 @@ const HOME_MADE_FILES = {
 const TWO_UPGRADES = {
   files: { ...PROJECT, 'package.json': { dependencies: { 'home-made': '^1.0.0', 'react-dom': '^18.2.0' } } },
   downloads: { ...DOWNLOADS, ...HOME_MADE, ...HOME_MADE_FILES },
+}
+
+/**
+ * A project in which every package can be upgraded from version 1 to 2.
+ * @param {string[]} names
+ */
+function createScenario(names) {
+  const downloads = names.flatMap((name, index) => [
+    [latestOf(name), { version: '2.0.0', repository: `owner/${index}` }],
+    [versionsOf(name), published('1.0.0', '2.0.0')],
+    [`https://api.github.com/repos/owner/${index}/releases?per_page=100&page=1`, [{ tag_name: 'v2.0.0', body: 'New' }]],
+  ])
+  const dependencies = Object.fromEntries(names.map(name => [name, '^1.0.0']))
+  return {
+    files: { ...PROJECT, 'package.json': { dependencies } },
+    downloads: Object.fromEntries(downloads),
+  }
 }
 
 /**
@@ -280,36 +297,34 @@ All upgrades together
   assert.match(calls[1].prompt, /<known_places>\nsrc\/main\.jsx:3 ReactDOM\.render\n/)
 })
 
-test('shows every place under the upgrade that it belongs to', async t => {
-  const places = [
-    { ...FOUND_PLACE, package: 'home-made', symbol: 'homeMade' },
-    { ...FOUND_PLACE, line: 1 },
-    { ...FOUND_PLACE, package: 'something else', line: 2, symbol: 'unclear' },
-  ]
+test('shows every place under the upgrade that it belongs to, also when Claude did not write the exact name', async t => {
+  const places = ['zod', 'something else', 'jest-dom', 'zod 2.0.0', '@testing-library/jest-dom', 'jest'].map(name => ({
+    ...FOUND_PLACE,
+    package: name,
+    symbol: `for ${name}`,
+  }))
   await installFakeClaude(t, { stdout: claudeAnswer(places) }, { stdout: claudeAnswer([]) })
-  const { stdout } = await run(t, [], TWO_UPGRADES)
+  const { stdout } = await run(t, [], createScenario(['@swc/jest', '@testing-library/jest-dom', 'jest', 'zod']))
   const titles = stdout.split('\n').filter(line => /^\S|^ {2}src/.test(line))
   assert.deepEqual(titles, [
-    'home-made 1.0.0 → 2.0.0',
-    '  src/main.jsx:2  unclear',
-    '  src/main.jsx:3  homeMade',
-    'react-dom 18.2.0 → 19.1.0',
-    '  src/main.jsx:1  ReactDOM.render',
+    '@swc/jest 1.0.0 → 2.0.0',
+    '  src/main.jsx:3  for something else',
+    '@testing-library/jest-dom 1.0.0 → 2.0.0',
+    '  src/main.jsx:3  for jest-dom',
+    '  src/main.jsx:3  for @testing-library/jest-dom',
+    'jest 1.0.0 → 2.0.0',
+    '  src/main.jsx:3  for jest',
+    'zod 1.0.0 → 2.0.0',
+    '  src/main.jsx:3  for zod',
+    '  src/main.jsx:3  for zod 2.0.0',
     'All upgrades together',
-    '3 places to change',
+    '1 place to change', // All of them are the same line
   ])
 })
 
 test('lets Claude read the project once before several runs begin at the same time', async t => {
   const readCalls = await installFakeClaude(t, { stdout: claudeAnswer([]) })
-  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g'] // One more than fits into a run
-  const dependencies = Object.fromEntries(names.map(name => [name, '^1.0.0']))
-  const downloads = names.flatMap(name => [
-    [latestOf(name), { version: '2.0.0', repository: `owner/${name}` }],
-    [versionsOf(name), published('1.0.0', '2.0.0')],
-    [`https://api.github.com/repos/owner/${name}/releases?per_page=100&page=1`, [{ tag_name: 'v2.0.0', body: 'New' }]],
-  ])
-  await run(t, [], { files: { 'package.json': { dependencies } }, downloads: Object.fromEntries(downloads) })
+  await run(t, [], createScenario(['a', 'b', 'c', 'd', 'e', 'f', 'g'])) // One more than fits into a run
 
   const calls = await readCalls()
   assert.equal(calls.length, 4) // Reading, two groups, and all upgrades together
@@ -547,7 +562,7 @@ The upgrade in a copy of the project
   3 files changed.
   Passes with the new versions: test.
 
-1 place to change
+1 place had to change
   The upgrade is in the new branch upgrade-dependencies: one commit with the new versions, one with the code.
   See what has changed in the code: git show upgrade-dependencies
 `,

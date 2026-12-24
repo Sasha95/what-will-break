@@ -237,8 +237,9 @@ export function describeSummary(results, together, heldBack, trial) {
     failing.length > 0 && `Fails with the new versions: ${failing.map(({ script }) => script.name).join(', ')}.`,
   ].filter(Boolean)
 
+  const outcome = trial?.branch ? 'had to change' : 'to change'
   /** @type {Block[]} */
-  const blocks = [heading(`${count(differentPlaces.size, 'place')} to change`)]
+  const blocks = [heading(`${count(differentPlaces.size, 'place')} ${outcome}`)]
   if (lines.length > 0) blocks.push(text(...lines))
   if (trial?.branch) {
     blocks.push(

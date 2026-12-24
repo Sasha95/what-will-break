@@ -30,6 +30,16 @@ import { runScriptsAgain } from './scripts.mjs'
  * @property {string | null} problem  why Claude failed
  */
 
+/**
+ * What came out of one run of Claude.
+ * @typedef {object} Changes
+ * @property {ChangedPlace[]} places
+ * @property {Remark[]} remarks
+ * @property {Remark[]} notes  what what-will-break has to say about the changes, like that a package was not added
+ * @property {SetBack[]} setBack
+ * @property {boolean} hasChanged
+ */
+
 const MAX_REPAIRS = 5
 
 /**
@@ -45,7 +55,9 @@ export async function repair(trial, known, claude) {
   /** @type {ChangedPlace[]} */
   const places = []
   /** @type {Remark[]} */
-  const remarks = []
+  let remarks = [] // Claude writes them anew every time, because a repair can settle what was open before
+  /** @type {Remark[]} */
+  const notes = []
   /** @type {Map<string, SetBack>} */
   const setBack = new Map() // by the names of the packages
   let after
@@ -60,7 +72,8 @@ export async function repair(trial, known, claude) {
   const change = async prompt => {
     const changes = await changeCode(trial, installed(), prompt, claude)
     places.push(...changes.places)
-    remarks.push(...changes.remarks)
+    remarks = changes.remarks
+    notes.push(...changes.notes)
     for (const older of changes.setBack) setBack.set(older.dependency.name, older)
     return changes.hasChanged
   }
@@ -75,11 +88,8 @@ export async function repair(trial, known, claude) {
       const failures = after.filter(({ hasNewProblem }) => hasNewProblem)
       if (failures.length === 0) break
       printProgress(`Claude is looking at what fails: ${failures.map(({ script }) => script.name).join(', ')}…`)
-      const [changed, notes] = [
-        [...known.places, ...places],
-        [...known.remarks, ...remarks],
-      ]
-      const hasChanged = await change(repairPrompt(installed(), failures, before, changed, notes))
+      const changed = { places: [...known.places, ...places], remarks: [...known.remarks, ...notes] }
+      const hasChanged = await change(repairPrompt(installed(), failures, before, changed, remarks))
       if (!hasChanged) break
       after = await runScriptsOf(trial)
     }
@@ -87,7 +97,7 @@ export async function repair(trial, known, claude) {
     problem = error.message
     after = await runScriptsOf(trial) // Claude may have changed something before it failed
   }
-  return { after, places, remarks, setBack: [...setBack.values()], problem }
+  return { after, places, remarks: [...remarks, ...notes], setBack: [...setBack.values()], problem }
 }
 
 /** @param {Trial} trial */
@@ -105,19 +115,18 @@ async function runScriptsOf({ copy, before }) {
  * @param {Dependency[]} installed  the upgraded packages, with the versions that they have in the copy now
  * @param {string} prompt
  * @param {ClaudeCode} claude
- * @returns {Promise<{ places: ChangedPlace[], remarks: Remark[], setBack: SetBack[], hasChanged: boolean }>}
+ * @returns {Promise<Changes>}
  */
 async function changeCode(trial, installed, prompt, claude) {
   const { copy, manager, packages } = trial
   const stateBefore = await acceptedState(copy)
   const packageFiles = await readPackageFiles(packages.map(({ folder }) => join(copy.folder, folder, 'package.json')))
-  /** @type {string[]} */
-  let notes = []
+  let takenBack = []
   let answer
   try {
     answer = await claude.changeCode(prompt, copy.folder, CHANGE_RULES)
   } finally {
-    notes = await installAddedPackages(manager, packageFiles)
+    takenBack = await installAddedPackages(manager, packageFiles)
     await deleteEmptiedFiles(copy)
     await acceptChanges(copy)
   }
@@ -130,6 +139,11 @@ async function changeCode(trial, installed, prompt, claude) {
       return { ...place, line: line ?? place.line, isNewFile: line === null }
     }),
   )
-  const remarks = [...answer.remarks, ...[...notes, ...older.notes].map(text => ({ package: '', text }))]
-  return { places, remarks, setBack: older.setBack, hasChanged: (await acceptedState(copy)) !== stateBefore }
+  return {
+    places,
+    remarks: answer.remarks,
+    notes: [...takenBack, ...older.notes].map(text => ({ package: '', text })),
+    setBack: older.setBack,
+    hasChanged: (await acceptedState(copy)) !== stateBefore,
+  }
 }

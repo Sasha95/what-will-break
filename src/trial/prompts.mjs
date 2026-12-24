@@ -1,6 +1,6 @@
 // What Claude is asked while it changes the code in the copy of the project.
 
-import { asData, joinParts, listDependencies } from '../check/prompts.mjs'
+import { asData, joinParts, listDependencies, listPlaces, listRemarks } from '../check/prompts.mjs'
 import { cutMiddle } from './commands.mjs'
 
 /** @typedef {import('../tools/claude.mjs').Place} Place */
@@ -56,10 +56,10 @@ ${listDependencies(upgraded)}`,
  * @param {Dependency[]} upgraded
  * @param {ScriptResult[]} failures
  * @param {ScriptResult[]} before  how the scripts ended before the upgrade
- * @param {Place[]} places  what was changed until now
- * @param {Remark[]} remarks  what Claude and what-will-break wrote about that
+ * @param {{ places: Place[], remarks: Remark[] }} known  what was changed until now, and what is known about it
+ * @param {Remark[]} ownRemarks  what Claude has written about its changes until now
  */
-export function repairPrompt(upgraded, failures, before, places, remarks) {
+export function repairPrompt(upgraded, failures, before, known, ownRemarks) {
   const failedBefore = failures.flatMap(({ script }) => before.filter(old => old.script === script && !old.hasPassed))
   return joinParts([
     `These packages were upgraded:
@@ -70,10 +70,14 @@ ${listDependencies(upgraded)}`,
     failedBefore.length > 0 &&
       `Before the upgrade, there were problems already in ${listScripts(failedBefore)}. output_before shows them. Leave these as they are, and repair only what is new.`,
 
+    ownRemarks.length > 0 &&
+      `your_remarks is what the people will read about the changes until now. Write the whole list anew in remarks: leave out what is not true any more, and add what is new.`,
+
     ...failedBefore.map(result => asData('output_before', describeOutput(result))),
     ...failures.map(result => asData('output', describeOutput(result))),
-    asData('known_places', places.map(({ file, line, symbol }) => `${file}:${line} ${symbol}`).join('\n')),
-    asData('known_remarks', listRemarks(remarks)),
+    asData('known_places', listPlaces(known.places)),
+    asData('known_remarks', listRemarks(known.remarks)),
+    asData('your_remarks', listRemarks(ownRemarks)),
   ])
 }
 
@@ -85,11 +89,6 @@ function listScripts(results) {
 /** @param {ScriptResult} result */
 function describeOutput({ script, output }) {
   return `$ ${script.command.join(' ')}\n${cutMiddle(output, MAX_OUTPUT)}`
-}
-
-/** @param {Remark[]} remarks */
-function listRemarks(remarks) {
-  return remarks.map(({ text }) => `- ${text}`).join('\n')
 }
 
 /** @param {Place} place */

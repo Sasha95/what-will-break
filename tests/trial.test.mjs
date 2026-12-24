@@ -110,7 +110,10 @@ test('changes the known places, then what the tests show, and puts it into a bra
     knownPlaces: [{}],
     missingPeers: [{ by: createDependency('react', '18.2.0', '19.1.0'), name: 'scheduler', range: '^1.0.0' }],
     claude: [
-      folder => edit(folder, 'index.js', 'render(app)', 'const root = createRoot(app)\nroot.start()'),
+      async folder => {
+        await edit(folder, 'index.js', 'render(app)', 'const root = createRoot(app)\nroot.start()')
+        return { remarks: [{ package: 'react', text: 'findDOMNode is still there.' }] }
+      },
       async folder => {
         await edit(folder, 'index.js', 'findDOMNode(app)', 'app.current')
         await writeFile(join(folder, 'new.config.js'), 'export default {}')
@@ -138,6 +141,7 @@ test('changes the known places, then what the tests show, and puts it into a bra
   assert.match(prompts[1], /these scripts of the project fail with Node [\d.]+: test\./)
   assert.match(prompts[1], /<output>\n\$ npm run test\nfindDOMNode is not a function\n<\/output>/)
   assert.match(prompts[1], /<known_places>\nindex\.js:2 render\n<\/known_places>/)
+  assert.match(prompts[1], /<your_remarks>\n- findDOMNode is still there\.\n<\/your_remarks>/)
 
   assert.deepEqual(outcomeOf(result), ['test passes'])
   assert.deepEqual(
@@ -148,7 +152,7 @@ test('changes the known places, then what the tests show, and puts it into a bra
       ['old.config.js', 1, 'config', false],
     ],
   )
-  assert.deepEqual(result.remarks, [{ package: 'react', text: 'Look at the app in a browser.' }])
+  assert.deepEqual(result.remarks, [{ package: 'react', text: 'Look at the app in a browser.' }]) // Only what still holds
   const changedFiles = ['index.js', 'new.config.js', 'old.config.js', 'package-lock.json', 'package.json']
   assert.deepEqual(result.changedFiles, changedFiles)
   assert.deepEqual([result.problem, result.silencedChecks], [null, []])
@@ -341,7 +345,7 @@ test('checks the packages that Claude adds', async t => {
 
 test('names the checks that Claude has switched off', async t => {
   const files = {
-    'index.js': '// eslint-disable-next-line no-undef\nrender(app)\nfindDOMNode(app)\n',
+    'index.js': '// eslint-disable-next-line old-name\nrender(app)\nfindDOMNode(app)\n',
     'a.test.js': '1',
   }
   const { result } = await tryUpgrade(t, {
@@ -350,7 +354,7 @@ test('names the checks that Claude has switched off', async t => {
       async folder => {
         await writeFile(
           join(folder, 'index.js'),
-          'createRoot(app)\n// eslint-disable-next-line no-undef\n// @ts-ignore\napp\n',
+          'createRoot(app)\n// eslint-disable-next-line new-name\n// @ts-ignore\napp\n',
         )
         await rm(join(folder, 'a.test.js'))
       },

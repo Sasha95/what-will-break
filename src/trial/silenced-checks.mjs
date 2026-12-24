@@ -5,7 +5,7 @@ import { diffOf, listChangedFiles } from './project-copy.mjs'
 
 const TEST_FILE = /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.\w+$/
 const SILENCER =
-  /\b(eslint|stylelint|oxlint)-disable|biome-ignore|@ts-(ignore|expect-error|nocheck)|\bas any\b|\b(it|test|describe)\.(skip|todo|failing)\b|\bx(it|test|describe)\(/
+  /\b(eslint|stylelint|oxlint)-disable[\w-]*|biome-ignore|@ts-(ignore|expect-error|nocheck)|\bas any\b|\b(it|test|describe)\.(skip|todo|failing)\b|\bx(it|test|describe)\(/
 
 /**
  * Finds deleted tests, and new lines that switch off a check of a linter, of the compiler or of a test.
@@ -21,9 +21,23 @@ export async function findSilencedChecks(copy) {
       continue
     }
     const linesWith = sign => [...diff.matchAll(new RegExp(`^\\${sign}(.*)$`, 'gm'))].map(([, line]) => line.trim())
-    const removed = new Set(linesWith('-'))
-    const added = linesWith('+').filter(line => !removed.has(line)) // The others have only moved
-    found.push(...added.filter(line => SILENCER.test(line)).map(line => `${file}: ${line}`))
+    const removed = linesWith('-').map(kindOfSilencer)
+    for (const line of linesWith('+')) {
+      const kind = kindOfSilencer(line)
+      if (kind === null) continue
+      const old = removed.indexOf(kind) // The line has only moved, or a rule in it has got a new name
+      if (old === -1) found.push(`${file}: ${line}`)
+      else removed.splice(old, 1)
+    }
   }
   return found
+}
+
+/**
+ * What a line switches off, and for how many rules: "eslint-disable-next-line 1". null when it switches off nothing.
+ * @param {string} line
+ */
+function kindOfSilencer(line) {
+  const [silencer] = line.match(SILENCER) ?? []
+  return silencer ? `${silencer} ${line.split(',').length}` : null
 }

@@ -181,17 +181,27 @@ async function checkGroup(group, allUpgrades, ask) {
 }
 
 /**
- * The part of an answer that is about one of the upgrades. What names none of them goes to the first one, so that
- * nothing gets lost.
+ * The part of an answer that is about one of the upgrades.
  * @param {Answer} answer
  * @param {Upgrade} upgrade
  * @param {Upgrade[]} upgrades  all that the question was about
  * @returns {Answer}
  */
 function takePart({ places, remarks, leftOut }, upgrade, upgrades) {
-  const upgradeOf = name => upgrades.find(candidate => namesOf(candidate).includes(name)) ?? upgrades[0]
-  const isOwn = item => upgradeOf(item.package) === upgrade
+  const isOwn = item => findUpgrade(item.package, upgrades) === upgrade
   return { places: places.filter(isOwn), remarks: remarks.filter(isOwn), leftOut: leftOut.filter(isOwn) }
+}
+
+/**
+ * Finds the upgrade of a package. Claude does not always write its exact name, but also "zod 4.1", or "jest-dom" for
+ * "@testing-library/jest-dom". What names no upgrade goes to the first one, so that nothing gets lost.
+ * @param {string} text  what Claude wrote
+ * @param {Upgrade[]} upgrades
+ */
+function findUpgrade(text, upgrades) {
+  const [written] = text.split(/[\s,]/)
+  const findBy = isMeant => upgrades.find(upgrade => namesOf(upgrade).some(isMeant))
+  return findBy(name => name === written) ?? findBy(name => name.endsWith(`/${written}`)) ?? upgrades[0]
 }
 
 /** @param {Upgrade} upgrade */
@@ -214,11 +224,14 @@ async function checkTogether(results, requirements, ask) {
 
   try {
     printProgress('Claude is looking at all upgrades together…')
-    const knownPlaces = answers.flatMap(({ places }) => places)
+    const known = {
+      places: answers.flatMap(({ places }) => places),
+      remarks: answers.flatMap(({ remarks }) => remarks),
+    }
     const manifestChanges = results.flatMap(({ briefing }) => briefing?.manifestChanges || []).join('\n\n')
     const upgrades = results.map(({ upgrade }) => upgrade)
-    const answer = await ask(togetherPrompt(upgrades, requirements, manifestChanges, knownPlaces))
-    together.answer = { ...answer, places: answer.places.filter(place => !knownPlaces.some(isSamePlace(place))) }
+    const answer = await ask(togetherPrompt(upgrades, requirements, manifestChanges, known))
+    together.answer = { ...answer, places: answer.places.filter(place => !known.places.some(isSamePlace(place))) }
   } catch (error) {
     together.notChecked = error.message
   }
