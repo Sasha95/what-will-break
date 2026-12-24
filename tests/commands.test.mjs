@@ -56,12 +56,19 @@ test('gives no tokens to the commands, and tells them that nobody is watching', 
   assert.equal(output, 'true undefined undefined undefined')
 })
 
-test('does not find the programs of the original project, where npx has started this tool', async t => {
-  const npxPath = [join(process.cwd(), 'node_modules', '.bin'), '/node_modules/.bin', '/other/node_modules/.bin']
+test('does not lead the commands back to the original project, where npx or a git hook has started this tool', async t => {
+  const original = process.cwd()
+  const npxPath = [join(original, 'node_modules', '.bin'), '/node_modules/.bin', '/other/node_modules/.bin']
   setVariable(t, 'PATH', [...npxPath, '/usr/bin'].join(delimiter))
-  setVariable(t, 'npm_config_package', 'what-will-break')
-  const { output } = await runNode('console.log(process.env.PATH, process.env.npm_config_package)')
-  assert.equal(output, `/other/node_modules/.bin${delimiter}/usr/bin undefined`)
+  const leadBack = ['INIT_CWD', 'npm_config_local_prefix', 'npm_config_package', 'npm_package_json', 'GIT_DIR']
+  leadBack.forEach(name => setVariable(t, name, original))
+
+  const folder = await createFolder(t, {})
+  const { output } = await runCommand([process.execPath, '-p', 'JSON.stringify(process.env)'], folder, 20)
+  const env = JSON.parse(output)
+  assert.equal(env.PATH, `/other/node_modules/.bin${delimiter}/usr/bin`)
+  assert.equal(env.PWD, folder)
+  for (const name of leadBack) assert.equal(env[name], undefined)
 })
 
 test('leaves out the middle of a long text', () => {

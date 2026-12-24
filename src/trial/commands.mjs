@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process'
 import { basename, delimiter, dirname, relative } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
+import { SET_FOR_HOOKS } from '../tools/git.mjs'
 import { onExit } from '../tools/on-exit.mjs'
 
 /**
@@ -33,7 +34,7 @@ export function runCommand([program, ...args], folder, maxSeconds) {
     // that they can be stopped together.
     const child = spawn(program, args, {
       cwd: folder,
-      env: environment(),
+      env: environmentFor(folder),
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
@@ -71,17 +72,21 @@ function stopGroup(pid) {
   }
 }
 
+const KEYS_OF_THIS_TOOL = /^(GITHUB_TOKEN$|ANTHROPIC|CLAUDE)/ // Neither the packages nor the scripts need them
+const SET_BY_NPX = /^(INIT_CWD$|npm_package_|npm_config_(package|local_prefix)$)/ // They lead back to the original
+
 /**
- * The user's environment, without what is only meant for this tool: its keys, because neither the packages nor the
- * scripts need them, and what npx has set to start it.
+ * The user's environment, without what is only meant for this tool.
+ * @param {string} folder  where the command runs
  */
-function environment() {
-  const { FORCE_COLOR, GITHUB_TOKEN, npm_config_package, PATH, ...env } = process.env
+function environmentFor(folder) {
+  const { FORCE_COLOR, PATH, ...env } = process.env
   for (const name of Object.keys(env)) {
-    if (/^(ANTHROPIC|CLAUDE)/.test(name)) delete env[name]
+    if ([KEYS_OF_THIS_TOOL, SET_BY_NPX, SET_FOR_HOOKS].some(pattern => pattern.test(name))) delete env[name]
   }
   return {
     ...env,
+    PWD: folder,
     PATH: PATH.split(delimiter)
       .filter(path => !belongsToOriginal(path))
       .join(delimiter),

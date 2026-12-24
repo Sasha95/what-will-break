@@ -14,7 +14,7 @@ import {
   listChangedFiles,
   undoAllChanges,
 } from '../src/trial/project-copy.mjs'
-import { createFolder, createRepository } from './helpers.mjs'
+import { createFolder, createRepository, setVariable } from './helpers.mjs'
 
 const git = (folder, ...args) => execFileSync('git', args, { cwd: folder, encoding: 'utf8' }).trim()
 
@@ -115,6 +115,20 @@ test('runs no git hooks', async t => {
 
   assert.equal(git(copy.folder, 'log', '-1', '--format=%s'), 'With hooks')
   assert.equal(existsSync(join(copy.folder, 'hook-was-here')), false)
+})
+
+test('leaves the original alone, also when a git hook has started this tool', async t => {
+  const project = await createRepository(t, { 'index.js': 'old' })
+  setVariable(t, 'GIT_DIR', join(project, '.git'))
+  setVariable(t, 'GIT_INDEX_FILE', join(project, '.git', 'index'))
+
+  const copy = await copyForTest(t, project)
+  await writeFile(join(copy.folder, 'index.js'), 'new')
+  await acceptChanges(copy)
+  await commitChanges(copy, 'Only in the copy')
+
+  assert.equal(git(project, 'log', '--format=%s'), 'First commit')
+  assert.equal(git(project, 'status', '--porcelain'), '')
 })
 
 test('puts the accepted files into a new branch, without the results of scripts', async t => {
