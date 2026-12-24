@@ -9,6 +9,7 @@ import { installOlderVersions } from './older-versions.mjs'
 import { acceptChanges, acceptedState, deleteEmptiedFiles, findOriginalLine, ignoreNewFiles } from './project-copy.mjs'
 import { applyPrompt, CHANGE_RULES, repairPrompt } from './prompts.mjs'
 import { runScriptsAgain } from './scripts.mjs'
+import { removeTemporaryCode } from './temporary-code.mjs'
 
 /** @typedef {import('../tools/claude.mjs').ClaudeCode} ClaudeCode */
 /** @typedef {import('../tools/claude.mjs').Place} Place */
@@ -52,8 +53,8 @@ const MAX_REPAIRS = 5
  */
 export async function repair(trial, known, claude) {
   const { before } = trial
-  /** @type {ChangedPlace[]} */
-  const places = []
+  /** @type {Map<string, ChangedPlace>} */
+  const places = new Map() // by file and line, because a later repair can change the same place again
   /** @type {Remark[]} */
   let remarks = [] // Claude writes them anew every time, because a repair can settle what was open before
   /** @type {Remark[]} */
@@ -71,7 +72,7 @@ export async function repair(trial, known, claude) {
   /** @param {string} prompt */
   const change = async prompt => {
     const changes = await changeCode(trial, installed(), prompt, claude)
-    places.push(...changes.places)
+    for (const place of changes.places) places.set(addressOf(place), place)
     remarks = changes.remarks
     notes.push(...changes.notes)
     for (const older of changes.setBack) setBack.set(older.dependency.name, older)
@@ -82,14 +83,23 @@ export async function repair(trial, known, claude) {
     if (known.places.length > 0) {
       printProgress(`Claude is changing the code (${count(known.places.length, 'place')})…`)
       await change(applyPrompt(installed(), known.places, known.remarks, before))
+      known.places.forEach(place => places.delete(addressOf(place))) // The report has them already
     }
     after = await runScriptsOf(trial)
-    for (let repairs = 0; repairs < MAX_REPAIRS; repairs++) {
+    for (let runsLeft = MAX_REPAIRS; runsLeft > 0; runsLeft--) {
       const failures = after.filter(({ hasNewProblem }) => hasNewProblem)
       if (failures.length === 0) break
       printProgress(`Claude is looking at what fails: ${failures.map(({ script }) => script.name).join(', ')}…`)
-      const changed = { places: [...known.places, ...places], remarks: [...known.remarks, ...notes] }
-      const hasChanged = await change(repairPrompt(installed(), failures, before, changed, remarks))
+      const prompt = repairPrompt({
+        upgraded: installed(),
+        failures,
+        before,
+        places: [...known.places, ...places.values()],
+        remarks: [...known.remarks, ...notes],
+        ownRemarks: remarks,
+        runsLeft,
+      })
+      const hasChanged = await change(prompt)
       if (!hasChanged) break
       after = await runScriptsOf(trial)
     }
@@ -97,7 +107,18 @@ export async function repair(trial, known, claude) {
     problem = error.message
     after = await runScriptsOf(trial) // Claude may have changed something before it failed
   }
-  return { after, places, remarks: [...remarks, ...notes], setBack: [...setBack.values()], problem }
+  return {
+    after,
+    places: [...places.values()],
+    remarks: [...remarks, ...notes],
+    setBack: [...setBack.values()],
+    problem,
+  }
+}
+
+/** @param {Place} place */
+function addressOf({ file, line }) {
+  return `${file}:${line}`
 }
 
 /** @param {Trial} trial */
@@ -105,6 +126,7 @@ async function runScriptsOf({ copy, before }) {
   printProgress('Running the scripts of the project…')
   const results = await runScriptsAgain(before, copy.folder, printScript)
   await ignoreNewFiles(copy)
+  await removeTemporaryCode(copy)
   await acceptChanges(copy) // Scripts can also change files that were there before, like a formatter does
   return results
 }

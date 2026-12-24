@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
-import { cutMiddle, runCommand } from '../src/trial/commands.mjs'
+import { cutMiddle, leaveOutRepetitions, runCommand } from '../src/trial/commands.mjs'
 import { createFolder, setVariable } from './helpers.mjs'
 
 const runNode = (code, maxSeconds = 20) => runCommand([process.execPath, '-e', code], process.cwd(), maxSeconds)
@@ -69,6 +69,15 @@ test('does not lead the commands back to the original project, where npx or a gi
   assert.equal(env.PATH, `/other/node_modules/.bin${delimiter}/usr/bin`)
   assert.equal(env.PWD, folder)
   for (const name of leadBack) assert.equal(env[name], undefined)
+})
+
+test('leaves out what was printed already', () => {
+  const failure = 'TypeError: render is not a function\n    at a.js:3'
+  const output = ['● first test', failure, 'Cause:', '● second test', failure, 'Cause:', '2 failed'].join('\n\n')
+  assert.equal(
+    leaveOutRepetitions(output),
+    ['● first test', failure, 'Cause:', '● second test', '[…]', '2 failed'].join('\n\n'),
+  )
 })
 
 test('leaves out the middle of a long text', () => {

@@ -93,6 +93,7 @@ function environmentFor(folder) {
     CI: 'true', // Test runners end by themselves then, instead of waiting for changes
     NO_COLOR: '1',
     HUSKY: '0', // No git hooks
+    YARN_IGNORE_ENGINES: '1', // Yarn 1 would refuse everything when a package.json asks for another version of Node
   }
 }
 
@@ -105,6 +106,21 @@ function belongsToOriginal(path) {
   if (basename(path) !== '.bin') return false
   const projectFolder = dirname(dirname(path))
   return !relative(projectFolder, process.cwd()).startsWith('..')
+}
+
+/**
+ * Leaves out the paragraphs that came already. When a hundred tests fail for the same reason, one of them says it all.
+ * @param {string} text
+ */
+export function leaveOutRepetitions(text) {
+  const known = new Set()
+  const kept = []
+  for (const paragraph of text.split(/\n(?:[ \t]*\n)+/)) {
+    if (!known.has(paragraph)) kept.push(paragraph)
+    else if (kept.at(-1) !== '[…]') kept.push('[…]')
+    known.add(paragraph)
+  }
+  return kept.join('\n\n')
 }
 
 /**

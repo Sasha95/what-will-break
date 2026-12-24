@@ -112,7 +112,7 @@ test('changes the known places, then what the tests show, and puts it into a bra
     claude: [
       async folder => {
         await edit(folder, 'index.js', 'render(app)', 'const root = createRoot(app)\nroot.start()')
-        return { remarks: [{ package: 'react', text: 'findDOMNode is still there.' }] }
+        return { places: [PLACE], remarks: [{ package: 'react', text: 'findDOMNode is still there.' }] }
       },
       async folder => {
         await edit(folder, 'index.js', 'findDOMNode(app)', 'app.current')
@@ -139,6 +139,7 @@ test('changes the known places, then what the tests show, and puts it into a bra
   assert.match(prompts[0], /<known_remarks>\n- react needs scheduler \^1\.0\.0, which is not in package\.json\.\n/)
   assert.match(prompts[0], /runs these scripts of the project, and shows you what fails: test\./)
   assert.match(prompts[1], /these scripts of the project fail with Node [\d.]+: test\./)
+  assert.match(prompts[1], /Before the upgrade, test passed on this computer/)
   assert.match(prompts[1], /<output>\n\$ npm run test\nfindDOMNode is not a function\n<\/output>/)
   assert.match(prompts[1], /<known_places>\nindex\.js:2 render\n<\/known_places>/)
   assert.match(prompts[1], /<your_remarks>\n- findDOMNode is still there\.\n<\/your_remarks>/)
@@ -194,7 +195,31 @@ test('gives up after some rounds', async t => {
   const changesSomething = folder => writeFile(join(folder, 'attempt.txt'), String(++round))
   const { prompts, result } = await tryUpgrade(t, { claude: Array(20).fill(changesSomething) })
   assert.equal(prompts.length, 5)
+  assert.match(prompts[0], /you are asked again, up to 4 more times\./)
+  assert.match(prompts[4], /The scripts run one last time after your changes\./)
   assert.deepEqual(outcomeOf(result), ['test fails'])
+})
+
+test('lets Claude print something in the scripts, and takes that out again', async t => {
+  const temporary = code => `/* what-will-break: begin */\n${code}\n/* what-will-break: end */\n`
+  const printsMore = "if (code.includes('listen(')) console.log('The app says: use createRoot')"
+  const { copy, prompts, result } = await tryUpgrade(t, {
+    files: { 'test.js': `${TEST_SCRIPT}\n${printsMore}` },
+    claude: [
+      async folder => {
+        await edit(folder, 'index.js', 'render(app)', `${temporary('listen(app)')}render(app)`)
+        await writeFile(join(folder, 'probe.js'), temporary('ask(app)'))
+      },
+      async folder => {
+        assert.equal(await readFile(join(folder, 'index.js'), 'utf8'), PROJECT['index.js'])
+        await writeFile(join(folder, 'index.js'), 'createRoot(app)')
+      },
+    ],
+  })
+  assert.match(prompts[1], /The app says: use createRoot/)
+  assert.deepEqual(outcomeOf(result), ['test passes'])
+  assert.deepEqual(result.changedFiles, ['index.js', 'package-lock.json', 'package.json'])
+  assert.equal(existsSync(join(copy.folder, 'probe.js')), false)
 })
 
 test('keeps what Claude has changed before it failed', async t => {
