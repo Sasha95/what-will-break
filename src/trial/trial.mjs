@@ -24,7 +24,7 @@ import { findSilencedChecks } from './silenced-checks.mjs'
 /** @typedef {import('../tools/claude.mjs').ClaudeCode} ClaudeCode */
 /** @typedef {import('../tools/claude.mjs').Remark} Remark */
 /** @typedef {import('../upgrades/dependencies.mjs').Dependency} Dependency */
-/** @typedef {import('./repair.mjs').ChangedPlace} ChangedPlace */
+/** @typedef {import('./repair.mjs').RepairResult} RepairResult */
 /** @typedef {import('./scripts.mjs').ScriptResult} ScriptResult */
 
 /**
@@ -41,14 +41,12 @@ import { findSilencedChecks } from './silenced-checks.mjs'
 
 /**
  * What came out of a trial.
- * @typedef {object} TrialResult
- * @property {ScriptResult[]} after  how the scripts end after the upgrade and Claude's changes
- * @property {ChangedPlace[]} places  what had to change too, although the check had not found it
- * @property {Remark[]} remarks
+ * @typedef {RepairResult & ChangedProject} TrialResult
+ *
+ * @typedef {object} ChangedProject
  * @property {string[]} silencedChecks  where Claude has switched off a check instead of repairing the code
  * @property {string[]} changedFiles
  * @property {string | null} branch  the new branch with the result, null when it is not kept
- * @property {string | null} problem  why the trial could not be finished
  */
 
 const BRANCH_NAME = 'upgrade-dependencies'
@@ -169,6 +167,7 @@ export async function runTrial(trial, results, together, claude) {
     after: [],
     places: [],
     remarks: [],
+    setBack: [],
     silencedChecks: [],
     changedFiles: [],
     branch: null,

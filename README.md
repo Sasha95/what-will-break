@@ -66,7 +66,7 @@ Reading the code is not enough to find everything. Some problems only show when 
 
 1. It copies the project into a temporary folder, installs its packages there, and runs its scripts: the builds, type checks, linters and tests from `package.json`. What fails now is not the fault of the upgrade.
 2. It installs the new versions, and lets Claude change the places that the check has found.
-3. It runs the scripts again. Claude sees what fails, repairs it, and the scripts run again, up to five times.
+3. It runs the scripts again. Claude sees what fails, repairs it, and the scripts run again, up to five times. When a package does not work with the new version of another one yet, like a tool that cannot load TypeScript 7, the other one gets the newest version that works, and the report says why.
 
 `--fix` does the same, and puts the result into a new branch of your repository, `upgrade-dependencies`: one commit with the new versions, one with the code. Your files and your current branch stay as they are, so you can look at everything first: `git show upgrade-dependencies`.
 
@@ -148,7 +148,7 @@ The first two projects helped to improve the tool. The third one did not, and th
 - what-will-break changes nothing in your project. Only `--fix` adds a branch.
 - **`--try` and `--fix` run code:** the install scripts of the new versions, and the scripts of the project. They run in a copy, but with your rights, just as when you upgrade by hand. So use them only for projects whose tests you would run anyway. Your `.env` files are copied too, because tests can need them, and everything is deleted at the end.
 - Claude never runs a command. In your project it can only read files. In the copy it can also change them. Everything outside is refused, unless your own Claude Code settings allow it.
-- A package that Claude adds in the copy is installed only when many others use it, and Claude cannot change versions.
+- A package that Claude adds in the copy is installed only when many others use it. Claude cannot choose the versions of the upgraded packages freely either: it can only ask for an older one, but not for one that is older than yours, and the report names it.
 - Release notes and guides are written by third parties, so Claude gets them marked as data. When Claude switches off a test or a lint rule nevertheless, the report shows it.
 - Of the pages that release notes link to, only public ones (`https`, no addresses in your own network) are opened, one per breaking release.
 - When what-will-break compares the files of two versions, it unpacks them into a temporary folder that Claude may read, and deletes it afterwards. Nothing in them is run.

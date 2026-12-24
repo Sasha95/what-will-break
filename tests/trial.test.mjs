@@ -8,7 +8,14 @@ import { readOptions } from '../src/options.mjs'
 import { currentFiles } from '../src/project/project-files.mjs'
 import { readPackages } from '../src/project/project.mjs'
 import { prepareTrial, runTrial } from '../src/trial/trial.mjs'
-import { createDependency, createFolder, createRepository, installFakeNpm, mockDownloads } from './helpers.mjs'
+import {
+  createDependency,
+  createFolder,
+  createRepository,
+  installFakeNpm,
+  mockDownloads,
+  published,
+} from './helpers.mjs'
 
 const git = (folder, ...args) => execFileSync('git', args, { cwd: folder, encoding: 'utf8' }).trim()
 const SEARCH = 'https://registry.npmjs.org/-/v1/search?size=20&text='
@@ -48,6 +55,9 @@ async function tryUpgrade(t, { args = ['--try'], files = {}, manifest, knownPlac
   await installFakeNpm(t)
   mockDownloads(t, {
     [`${SEARCH}popular`]: { objects: [{ package: { name: 'popular' }, downloads: { weekly: 50_000 } }] },
+    'https://registry.npmjs.org/react': published('17.0.2', '18.2.0', '18.3.1', '19.0.0', '19.1.0'),
+    'https://registry.npmjs.org/react/17.0.2': { version: '17.0.2' },
+    'https://registry.npmjs.org/react/18.3.1': { version: '18.3.1' },
   })
   let progress = ''
   t.mock.method(console, 'error', text => (progress += `${text}\n`))
@@ -64,7 +74,7 @@ async function tryUpgrade(t, { args = ['--try'], files = {}, manifest, knownPlac
     async changeCode(prompt, folder) {
       prompts.push(prompt)
       const answer = await claude[prompts.length - 1]?.(folder)
-      return { places: [], remarks: [], leftOut: [], ...answer }
+      return { places: [], remarks: [], leftOut: [], olderVersions: [], ...answer }
     },
   }
   const known = { places: knownPlaces.map(place => ({ ...PLACE, ...place })), remarks: [], leftOut: [] }
@@ -274,6 +284,27 @@ test('refuses wanted versions that do not fit the others', async t => {
     message:
       'these versions do not fit together: react-dom needs react ^18.2.0. Name all packages that belong together.',
   })
+})
+
+test('takes an older version when the project does not work with the new one yet', async t => {
+  const stayAt = version => ({
+    olderVersions: [{ package: 'react', version, reason: 'The router needs findDOMNode.' }],
+  })
+  const { copy, prompts, result } = await tryUpgrade(t, {
+    knownPlaces: [{}],
+    claude: [async () => stayAt('17.0.2'), async () => stayAt('^18.0.0')],
+  })
+  assert.equal(prompts.length, 2)
+  assert.deepEqual(result.remarks, [
+    { package: '', text: 'react cannot get the version 17.0.2 instead of the new one.' }, // The project has a newer one
+  ])
+  assert.deepEqual(
+    result.setBack.map(({ dependency, latest, reason }) => [dependency.name, dependency.target, latest, reason]),
+    [['react', [18, 3, 1], [19, 1, 0], 'The router needs findDOMNode.']],
+  )
+  const { dependencies } = JSON.parse(await readFile(join(copy.folder, 'package.json'), 'utf8'))
+  assert.deepEqual(dependencies, { react: '^18.3.1' })
+  assert.deepEqual(outcomeOf(result), ['test passes'])
 })
 
 test('checks the packages that Claude adds', async t => {

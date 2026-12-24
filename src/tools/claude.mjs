@@ -29,6 +29,14 @@ import { onExit } from './on-exit.mjs'
  */
 
 /**
+ * A package that has to get an older version than planned, because others do not work with the new one yet.
+ * @typedef {object} OlderVersion
+ * @property {string} package
+ * @property {string} version  "6.0.3", or a range like "^6.0.0" that stands for its newest version
+ * @property {string} reason
+ */
+
+/**
  * What the questions are about.
  * @typedef {object} Project
  * @property {string} folder
@@ -45,38 +53,6 @@ import { onExit } from './on-exit.mjs'
 
 const TIMEOUT_MINUTES = 20
 
-// What Claude has to answer with. It is the same for all questions, because requests can share Claude's cache only when
-// they begin in the same way.
-const ANSWER_SCHEMA = {
-  type: 'object',
-  properties: {
-    places: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          package: { type: 'string' },
-          file: { type: 'string' },
-          line: { type: 'integer' },
-          symbol: { type: 'string' },
-          change: { type: 'string' },
-          fix: { type: 'string' },
-        },
-        required: ['package', 'file', 'line', 'symbol', 'change', 'fix'],
-      },
-    },
-    remarks: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: { package: { type: 'string' }, text: { type: 'string' } },
-        required: ['package', 'text'],
-      },
-    },
-  },
-  required: ['places', 'remarks'],
-}
-
 const ALWAYS = [
   ['--print'], // answer once and exit
   ['--output-format', 'json'],
@@ -88,7 +64,18 @@ const ALWAYS = [
   ['--effort', 'medium'], // a higher one that the user has set for other work could cost several times as much
 ].flat()
 
-const ANSWERS_WITH_PLACES = ['--json-schema', JSON.stringify(ANSWER_SCHEMA)]
+// What Claude has to answer with, as JSON schemas. All questions about a project have the same one, because requests can
+// share Claude's cache only when they begin in the same way.
+const objectWith = properties => ({ type: 'object', properties, required: Object.keys(properties) })
+const listOf = properties => ({ type: 'array', items: objectWith(properties) })
+const TEXT = { type: 'string' }
+const PLACES = listOf({ package: TEXT, file: TEXT, line: { type: 'integer' }, symbol: TEXT, change: TEXT, fix: TEXT })
+const REMARKS = listOf({ package: TEXT, text: TEXT })
+const OLDER_VERSIONS = listOf({ package: TEXT, version: TEXT, reason: TEXT })
+
+const answerWith = properties => ['--json-schema', JSON.stringify(objectWith(properties))]
+const FINDINGS = answerWith({ places: PLACES, remarks: REMARKS })
+const CHANGES = answerWith({ places: PLACES, remarks: REMARKS, olderVersions: OLDER_VERSIONS })
 
 // "dontAsk" refuses what the user has not allowed, like files outside the project. "acceptEdits" also allows to change
 // files, but only in the folder where Claude runs.
@@ -121,7 +108,7 @@ export class ClaudeCode {
     const question = otherFolders.reduce((text, folder, index) => text.replaceAll(folder, `folder ${index}`), prompt)
     return this.#askOnce([question, project.state], async () => {
       const folders = otherFolders.length > 0 ? ['--add-dir', ...otherFolders] : []
-      const args = [...CAN_READ, ...ANSWERS_WITH_PLACES, '--system-prompt-file', project.systemPromptFile, ...folders]
+      const args = [...CAN_READ, ...FINDINGS, '--system-prompt-file', project.systemPromptFile, ...folders]
       const { structured_output: answer } = await this.#run(prompt, project.folder, args)
       return checkPlaces(answer, project.folder)
     })
@@ -132,12 +119,13 @@ export class ClaudeCode {
    * @param {string} prompt
    * @param {string} folder
    * @param {string} systemPrompt
-   * @returns {Promise<Answer>} the places that Claude changed
+   * @returns {Promise<Answer & { olderVersions: OlderVersion[] }>} the places that Claude has changed, and the packages
+   *   that should get an older version
    */
   async changeCode(prompt, folder, systemPrompt) {
-    const args = [...CAN_EDIT, ...ANSWERS_WITH_PLACES, '--system-prompt', systemPrompt]
+    const args = [...CAN_EDIT, ...CHANGES, '--system-prompt', systemPrompt]
     const { structured_output: answer } = await this.#run(prompt, folder, args)
-    return checkPlaces(answer, folder)
+    return { ...(await checkPlaces(answer, folder)), olderVersions: answer.olderVersions }
   }
 
   /**

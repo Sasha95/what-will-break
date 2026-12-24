@@ -526,11 +526,11 @@ const TESTED_PROJECT = {
 }
 
 /** Runs what-will-break in a new repository */
-async function runInRepository(t, args) {
+async function runInRepository(t, args, downloads = DOWNLOADS) {
   await installFakeNpm(t)
   const project = await createRepository(t, TESTED_PROJECT)
   const output = captureOutput(t)
-  mockDownloads(t, DOWNLOADS)
+  mockDownloads(t, downloads)
   const exitCode = await main(args, project)
   return { project, exitCode, ...output }
 }
@@ -597,6 +597,19 @@ test('--try shows what still fails, and leaves the project alone', async t => {
     execFileSync('git', ['branch', '--format=%(refname:short)'], { cwd: project, encoding: 'utf8' }),
     'main\n',
   )
+})
+
+test('--try names the packages that have to stay at an older version', async t => {
+  const answer = claudeAnswer([])
+  const reason = 'react-table does not work with React 19 yet.'
+  answer.structured_output.olderVersions = [{ package: 'react', version: '18.2.0', reason }]
+  await installFakeClaude(t, { stdout: answer })
+  const downloads = { ...DOWNLOADS, 'https://registry.npmjs.org/react/18.2.0': { version: '18.2.0' } }
+  const { stdout } = await runInRepository(t, ['--try'], downloads)
+
+  const title = 'Not the latest version, because the project does not work with it yet:'
+  assert.ok(stdout.includes(`\n  ${title}\n  - react 18.2.0 instead of 19.1.0: ${reason}\n`))
+  assert.match(stdout, /\n0 places to change\n {2}Cannot be upgraded to the latest version yet: react\.\n/)
 })
 
 /** A program that never ends. It writes the folder where it runs into a file again and again. */

@@ -46,9 +46,19 @@ export function describeHeldBack(heldBack) {
     const why = reasons.map(({ by, dependency: needed, range }) =>
       by.name === dependency.name ? `it needs ${needed.name} ${range}` : `${nameWithTarget(by)} needs ${range}`,
     )
-    return `${nameWithTarget(dependency)} instead of ${formatVersion(latest)}: ${joinWords(why)}`
+    return describeOlderVersion(dependency, latest, joinWords(why))
   })
   return [heading('Not the latest version, because it does not fit the others'), list('', items)]
+}
+
+/**
+ * "typescript 6.0.3 instead of 7.1.2: ts-jest 29.4.15 needs >=4.3 <7"
+ * @param {Dependency} dependency  with the older version
+ * @param {import('../upgrades/versions.mjs').Version} latest
+ * @param {string} reason
+ */
+function describeOlderVersion(dependency, latest, reason) {
+  return `${nameWithTarget(dependency)} instead of ${formatVersion(latest)}: ${reason}`
 }
 
 /**
@@ -171,7 +181,7 @@ export function describeTogether({ node, missingPeers, conflicts, answer, notChe
  * @param {TrialResult} trial
  * @returns {Block[]}
  */
-export function describeTrial({ after, places, remarks, silencedChecks, changedFiles, problem }) {
+export function describeTrial({ after, places, remarks, setBack, silencedChecks, changedFiles, problem }) {
   const names = results => joinWords(results.map(({ script }) => script.name))
   const passing = after.filter(({ hasPassed }) => hasPassed)
   const failingAsBefore = after.filter(({ hasPassed, hasNewProblem }) => !hasPassed && !hasNewProblem)
@@ -190,6 +200,10 @@ export function describeTrial({ after, places, remarks, silencedChecks, changedF
   for (const { script, output } of failing) {
     const end = output.split('\n').slice(-LAST_LINES).join('\n')
     blocks.push({ type: 'output', title: `Fails with the new versions: ${script.name}`, output: end })
+  }
+  if (setBack.length > 0) {
+    const items = setBack.map(({ dependency, latest, reason }) => describeOlderVersion(dependency, latest, reason))
+    blocks.push(list('Not the latest version, because the project does not work with it yet:', items))
   }
   if (places.length > 0) blocks.push(text(`${count(places.length, 'more place')} had to change:`))
   blocks.push(...places.map(placeToChange), ...describeRemarks(remarks))
@@ -212,9 +226,10 @@ export function describeSummary(results, together, heldBack, trial) {
   const differentPlaces = new Set(places.map(({ file, line }) => `${file}:${line}`)) // Two upgrades can affect one line
   const notChecked = results.filter(result => result.notChecked).map(result => describeUpgrade(result.upgrade))
   const failing = trial?.after.filter(({ hasNewProblem }) => hasNewProblem) ?? []
+  const older = [...heldBack, ...(trial?.setBack ?? [])]
   const namesIn = items => items.map(({ dependency }) => dependency.name).join(', ')
   const lines = [
-    heldBack.length > 0 && `Cannot be upgraded to the latest version yet: ${namesIn(heldBack)}.`,
+    older.length > 0 && `Cannot be upgraded to the latest version yet: ${namesIn(older)}.`,
     together.missingPeers.length > 0 && `Has to be added: ${together.missingPeers.map(({ name }) => name).join(', ')}.`,
     together.conflicts.length > 0 && `Does not fit the others: ${namesIn(together.conflicts)}.`,
     notChecked.length > 0 && `Not checked: ${notChecked.join('; ')}.`,
