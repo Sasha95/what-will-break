@@ -45,6 +45,16 @@ export async function createRepository(t, files) {
 }
 
 /**
+ * Stands for the copy of a project that --try and --fix make.
+ * @param {string} folder  a git repository, like the one from createRepository
+ * @returns {import('../src/trial/project-copy.mjs').ProjectCopy}
+ */
+export function asCopy(folder) {
+  const start = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: folder, encoding: 'utf8' }).trim()
+  return { folder, topFolder: folder, original: folder, start, changedByScripts: new Set(), remove: async () => {} }
+}
+
+/**
  * Answers downloads without the network. An address that is not in the list does not exist (HTTP 404).
  * @param {TestContext} t
  * @param {Record<string, string | object | number | Error | Response>} answers  address → a text, bytes, an object to

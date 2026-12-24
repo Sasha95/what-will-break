@@ -6,6 +6,7 @@ import { diffOf, listChangedFiles } from './project-copy.mjs'
 const TEST_FILE = /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.\w+$/
 const SILENCER =
   /\b(eslint|stylelint|oxlint)-disable[\w-]*|biome-ignore|@ts-(ignore|expect-error|nocheck)|\bas any\b|\b(it|test|describe)\.(skip|todo|failing)\b|\bx(it|test|describe)\(/
+const NAMES_NO_RULE = /-disable[\w-]*\s*(--|\*\/|$)/ // Such a comment switches off all rules
 
 /**
  * Finds deleted tests, and new lines that switch off a check of a linter, of the compiler or of a test.
@@ -21,11 +22,12 @@ export async function findSilencedChecks(copy) {
       continue
     }
     const linesWith = sign => [...diff.matchAll(new RegExp(`^\\${sign}(.*)$`, 'gm'))].map(([, line]) => line.trim())
-    const removed = linesWith('-').map(kindOfSilencer)
+    const removed = linesWith('-').flatMap(line => findSilencer(line) ?? [])
     for (const line of linesWith('+')) {
-      const kind = kindOfSilencer(line)
-      if (kind === null) continue
-      const old = removed.indexOf(kind) // The line has only moved, or a rule in it has got a new name
+      const added = findSilencer(line)
+      if (!added) continue
+      // An old line that switched off as much: then it has only moved, or a rule has got a new name or is not needed now
+      const old = removed.findIndex(({ name, ruleCount }) => name === added.name && ruleCount >= added.ruleCount)
       if (old === -1) found.push(`${file}: ${line}`)
       else removed.splice(old, 1)
     }
@@ -34,10 +36,12 @@ export async function findSilencedChecks(copy) {
 }
 
 /**
- * What a line switches off, and for how many rules: "eslint-disable-next-line 1". null when it switches off nothing.
- * @param {string} line
+ * Finds out how a line switches off a check, and for how many rules. Null when it does not.
+ * @param {string} line  "// eslint-disable-next-line no-undef, no-var"
+ * @returns {{ name: string, ruleCount: number } | null}  "eslint-disable-next-line" and 2
  */
-function kindOfSilencer(line) {
-  const [silencer] = line.match(SILENCER) ?? []
-  return silencer ? `${silencer} ${line.split(',').length}` : null
+function findSilencer(line) {
+  const [name] = line.match(SILENCER) ?? []
+  if (!name) return null
+  return { name, ruleCount: NAMES_NO_RULE.test(line) ? Infinity : line.split(',').length }
 }
