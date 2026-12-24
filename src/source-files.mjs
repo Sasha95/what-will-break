@@ -34,8 +34,13 @@ export async function readSourceFiles(files) {
 }
 
 /** @param {string} path */
+export function isCode(path) {
+  return CODE.test(path)
+}
+
+/** @param {string} path */
 function isSourceFile(path) {
-  const isText = CODE.test(path) || OTHER_TEXT.test(path) || WITHOUT_EXTENSION.test(path)
+  const isText = isCode(path) || OTHER_TEXT.test(path) || WITHOUT_EXTENSION.test(path)
   return isText && !GENERATED.test(path) && !MAY_HOLD_TOKENS.test(path)
 }
 
@@ -55,7 +60,7 @@ export function findImportLines(sourceFiles, packageNames) {
   const quotedModule = new RegExp(`(['"\`])(?:${names})(?:/[^'"\`\\s]*)?\\1`)
 
   const found = []
-  for (const { path, lines } of sourceFiles.filter(file => CODE.test(file.path))) {
+  for (const { path, lines } of sourceFiles.filter(file => isCode(file.path))) {
     lines.forEach((line, index) => {
       if (quotedModule.test(line)) found.push(`${path}:${index + 1}: ${line.trim().slice(0, MAX_LINE_LENGTH)}`)
     })

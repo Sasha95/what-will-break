@@ -14,6 +14,7 @@ import {
   createRepository,
   fileList,
   installFakeClaude,
+  installFakeNpm,
   mockDownloads,
   published,
 } from './helpers.mjs'
@@ -425,4 +426,72 @@ test('explains wrong usage', async t => {
 test('the command starts and shows its help', () => {
   const command = fileURLToPath(new URL('../what-will-break.mjs', import.meta.url))
   assert.match(execFileSync(process.execPath, [command, '--help'], { encoding: 'utf8' }), /^Usage: what-will-break/)
+})
+
+/** The same project, with a test that fails when the code still uses what React 19 has removed */
+const TESTED_PROJECT = {
+  ...PROJECT,
+  'package.json': { dependencies: { react: '^18.2.0', 'react-dom': '^18.2.0' }, scripts: { test: 'node test.js' } },
+  'package-lock.json': '{}',
+  'test.js': `
+    const { readFileSync } = require('node:fs')
+    const hasReact19 = readFileSync('package.json', 'utf8').includes('^19')
+    if (hasReact19 && readFileSync('src/main.jsx', 'utf8').includes('ReactDOM.render(')) throw 'ReactDOM.render is gone'`,
+}
+
+/** Runs what-will-break in a new repository */
+async function runInRepository(t, args) {
+  await installFakeNpm(t)
+  const project = await createRepository(t, TESTED_PROJECT)
+  const output = captureOutput(t)
+  mockDownloads(t, DOWNLOADS)
+  const exitCode = await main(args, project)
+  return { project, exitCode, ...output }
+}
+
+test('--fix puts the upgraded and repaired project into a new branch', async t => {
+  const repairs = { stdout: claudeAnswer([]), files: { 'src/main.jsx': 'createRoot(root).render(<App />)' } }
+  const calls = await installFakeClaude(t, { stdout: claudeAnswer([FOUND_PLACE]) }, undefined, repairs)
+  const { project, exitCode, stdout, stderr } = await runInRepository(t, ['--fix'])
+
+  assert.equal(
+    stdout.slice(stdout.indexOf('\nThe upgrade in a copy')),
+    `
+The upgrade in a copy of the project
+  3 files changed.
+  Passes with the new versions: test.
+
+1 place to change.
+
+The upgrade is in the new branch upgrade-dependencies: one commit with the new versions, one with the code.
+See what has changed in the code: git show upgrade-dependencies
+`,
+  )
+  assert.match(stderr, /Copying the project…\n.*\n.*before the upgrade…\n {2}test passes \(1 second\)\nCollecting/)
+  assert.match(
+    stderr,
+    /Upgrading 2 packages in the copy…\nClaude is changing the code \(1 place\)…\nRunning the scripts/,
+  )
+  assert.equal(exitCode, 0)
+
+  const [, change] = await calls()
+  assert.notEqual(change.folder, project)
+  assert.match(change.prompt, /src\/main\.jsx:3 ReactDOM\.render/)
+  const git = (...args) => execFileSync('git', args, { cwd: project, encoding: 'utf8' })
+  assert.equal(git('show', 'upgrade-dependencies:src/main.jsx'), 'createRoot(root).render(<App />)')
+  assert.equal(git('status', '--porcelain'), '')
+  await assert.rejects(access(change.folder)) // The copy is gone
+})
+
+test('--try shows what still fails, and leaves the project alone', async t => {
+  await installFakeClaude(t, { stdout: claudeAnswer([]) })
+  const { project, exitCode, stdout } = await runInRepository(t, ['--try'])
+
+  assert.match(stdout, /\n {2}Fails with the new versions: test\n {4}.*ReactDOM\.render is gone/s)
+  assert.match(stdout, /\n0 places to change\.\nFails with the new versions: test\.\n$/)
+  assert.equal(exitCode, 1)
+  assert.equal(
+    execFileSync('git', ['branch', '--format=%(refname:short)'], { cwd: project, encoding: 'utf8' }),
+    'main\n',
+  )
 })

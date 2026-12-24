@@ -1,10 +1,14 @@
 // The whole run, step by step:
 //
 //   1. dependencies.mjs   finds the dependencies and asks npm about their new versions
+//      requirements.mjs   finds the newest versions that fit together
 //      upgrades.mjs       picks the breaking upgrades
 //   2. release-notes.mjs  collects what changed: release notes and migration guides
 //   3. check.mjs          lets Claude Code find the code that the upgrades affect
-//   4. report.mjs         prints the places to change
+//   4. trial/trial.mjs    for --try and --fix: makes the upgrade in a copy of the project, and lets Claude change the
+//                         code there until the scripts of the project pass again
+//
+// report.mjs prints everything that the user sees.
 
 import { ClaudeCode } from './claude.mjs'
 import { collectNotes, findAffectedCode } from './check.mjs'
@@ -16,6 +20,7 @@ import { readPackages } from './project.mjs'
 import * as report from './report.mjs'
 import { findFittingVersions } from './requirements.mjs'
 import { readSourceFiles } from './source-files.mjs'
+import { prepareTrial, runTrial } from './trial/trial.mjs'
 import { findBreakingUpgrades } from './upgrades.mjs'
 
 /** @typedef {import('./check.mjs').Result} Result */
@@ -23,6 +28,9 @@ import { findBreakingUpgrades } from './upgrades.mjs'
 /** @typedef {import('./dependencies.mjs').Dependency} Dependency */
 /** @typedef {import('./dependencies.mjs').Lookup} Lookup */
 /** @typedef {import('./options.mjs').Options} Options */
+/** @typedef {import('./project.mjs').ProjectPackage} ProjectPackage */
+/** @typedef {import('./requirements.mjs').HeldBack} HeldBack */
+/** @typedef {import('./trial/trial.mjs').TrialResult} TrialResult */
 
 const EXIT_NOTHING_TO_CHANGE = 0
 const EXIT_SOMETHING_TO_CHANGE = 1
@@ -58,52 +66,57 @@ export async function main(args, projectDir) {
  */
 async function checkProject(projectDir, options) {
   const files = currentFiles(projectDir)
-  const { upgraded, others } = await lookUpDependencies(projectDir, options)
-  const latest = upgraded.flatMap(lookup => lookup.found ?? [])
-
-  // Without a wish of the user, a package that does not fit the others gets the newest version that does
-  const isFree = options.requests.size === 0 && options.since === null
-  const { fitting, heldBack } = isFree ? await findFittingVersions(latest) : { fitting: latest, heldBack: [] }
-
-  const upgrades = findBreakingUpgrades(fitting)
-  report.printUpgrades(upgrades, upgraded, options)
+  const packages = await readPackages(files)
+  const { lookups, dependencies, heldBack } = await chooseVersions(packages, projectDir, options)
+  const upgrades = findBreakingUpgrades(dependencies)
+  report.printUpgrades(upgrades, lookups, options)
   report.printHeldBack(heldBack)
-  if (upgrades.length === 0) return exitCodeFor(upgraded, [], null)
+  if (upgrades.length === 0) return exitCodeFor(lookups, [], null, null)
 
-  const sourceFiles = await readSourceFiles(files)
-  const noted = await collectNotes(upgrades, sourceFiles)
-  if (options.isDryRun) {
-    noted.forEach(report.printResult)
-    return exitCodeFor(upgraded, noted, null)
+  // The copy is made first, because that costs nothing and shows whether a trial is possible at all
+  const trial = options.triesUpgrade ? await prepareTrial(projectDir, packages, dependencies, options) : null
+  try {
+    const sourceFiles = await readSourceFiles(files)
+    const noted = await collectNotes(upgrades, sourceFiles)
+    if (options.isDryRun) {
+      noted.forEach(report.printResult)
+      return exitCodeFor(lookups, noted, null, null)
+    }
+
+    const claude = new ClaudeCode()
+    const { results, together } = await findAffectedCode(noted, dependencies, projectDir, sourceFiles, claude)
+    const trialResult = trial && (await runTrial(trial, results, together, claude))
+    if (trialResult) report.printTrial(trialResult)
+    report.printSummary(results, together, heldBack, trialResult)
+    report.printCost(claude.cost)
+    return exitCodeFor(lookups, results, together, trialResult)
+  } finally {
+    await trial?.copy.remove()
   }
-
-  const claude = new ClaudeCode()
-  const dependencies = [...fitting, ...others]
-  const { results, together } = await findAffectedCode(noted, dependencies, projectDir, sourceFiles, claude)
-  report.printSummary(results, together, heldBack)
-  report.printCost(claude.cost)
-  return exitCodeFor(upgraded, results, together)
 }
 
 /**
- * Asks npm about all dependencies of the project.
+ * Finds all dependencies of the project, and the version that each one should get.
+ * @param {ProjectPackage[]} packages
  * @param {string} projectDir
  * @param {Options} options
- * @returns {Promise<{ upgraded: Lookup[], others: Dependency[] }>} upgraded: the ones that the user wants to upgrade;
- *   others: the ones that stay as they are, but may not fit the new versions
+ * @returns {Promise<{ lookups: Lookup[], dependencies: Dependency[], heldBack: HeldBack[] }>} lookups: what npm said
+ *   about the ones to upgrade; dependencies: all that npm knows, also the ones that stay as they are
  */
-async function lookUpDependencies(projectDir, { requests, since }) {
-  const packages = await readPackages(currentFiles(projectDir))
+async function chooseVersions(packages, projectDir, { requests, since }) {
   const candidates = since
     ? await listChangedDependencies(await readPackages(await filesAtCommit(projectDir, since)), packages, projectDir)
     : await listDependencies(packages, requests, projectDir)
 
   report.printProgress(`Looking up ${report.count(candidates.length, 'package')} on npm…`)
-  const lookups = await mapWithLimit(candidates, LOOKUPS_AT_ONCE, lookUp)
-  return {
-    upgraded: lookups.filter((_, index) => candidates[index].wanted !== null),
-    others: lookups.filter((_, index) => candidates[index].wanted === null).flatMap(lookup => lookup.found ?? []),
-  }
+  const answers = await mapWithLimit(candidates, LOOKUPS_AT_ONCE, lookUp)
+  const lookups = answers.filter((_, index) => candidates[index].wanted !== null)
+  const dependencies = answers.flatMap(lookup => lookup.found ?? [])
+
+  // What the user wants stays as it is. Otherwise, a package that does not fit the others gets an older version.
+  if (requests.size > 0 || since) return { lookups, dependencies, heldBack: [] }
+  const { fitting, heldBack } = await findFittingVersions(dependencies)
+  return { lookups, dependencies: fitting, heldBack }
 }
 
 /**
@@ -111,15 +124,19 @@ async function lookUpDependencies(projectDir, { requests, since }) {
  * @param {Lookup[]} lookups
  * @param {Result[]} results
  * @param {TogetherResult | null} together  null when Claude did not look
+ * @param {TrialResult | null} trial  null when the upgrade was not tried
  */
-function exitCodeFor(lookups, results, together) {
+function exitCodeFor(lookups, results, together, trial) {
   const isIncomplete =
     lookups.some(lookup => lookup.failed) ||
     results.some(({ notes, notChecked }) => notChecked || notes?.problem) ||
-    Boolean(together?.notChecked)
+    Boolean(together?.notChecked) ||
+    Boolean(trial?.problem)
   if (isIncomplete) return EXIT_INCOMPLETE
 
-  const answers = [...results, together].flatMap(result => result?.answer ?? [])
-  const hasSomethingToChange = answers.some(({ places }) => places.length > 0) || Boolean(together?.conflicts.length)
+  const hasNewProblems = Boolean(trial?.after.some(({ hasNewProblem }) => hasNewProblem))
+  if (trial?.branch && trial.after.length > 0 && !hasNewProblems) return EXIT_NOTHING_TO_CHANGE // It is changed there
+  const places = [...results, together].flatMap(result => result?.answer?.places ?? []).concat(trial?.places ?? [])
+  const hasSomethingToChange = places.length > 0 || Boolean(together?.conflicts.length) || hasNewProblems
   return hasSomethingToChange ? EXIT_SOMETHING_TO_CHANGE : EXIT_NOTHING_TO_CHANGE
 }

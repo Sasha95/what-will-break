@@ -58,6 +58,19 @@ export async function fetchPublishedManifests(packageName) {
   })
 }
 
+/**
+ * How often a package was downloaded in the last week. 0 when npm does not have it.
+ * @param {string} packageName
+ * @returns {Promise<number>}
+ */
+export async function fetchWeeklyDownloads(packageName) {
+  const answer = await fetchJson(
+    `https://registry.npmjs.org/-/v1/search?size=20&text=${encodeURIComponent(packageName)}`,
+  )
+  const found = answer?.objects?.find(item => item.package.name === packageName)
+  return found?.downloads?.weekly ?? 0
+}
+
 /** "@scope/name" → "https://registry.npmjs.org/@scope%2Fname" */
 function addressOf(packageName) {
   return `https://registry.npmjs.org/${packageName.replace('/', '%2F')}`

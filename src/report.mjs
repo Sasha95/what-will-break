@@ -8,6 +8,8 @@ import { compareVersions, formatVersion, isBreakingUpgrade } from './versions.mj
 /** @typedef {import('./requirements.mjs').HeldBack} HeldBack */
 /** @typedef {import('./check.mjs').Result} Result */
 /** @typedef {import('./check.mjs').TogetherResult} TogetherResult */
+/** @typedef {import('./trial/scripts.mjs').ScriptResult} ScriptResult */
+/** @typedef {import('./trial/trial.mjs').TrialResult} TrialResult */
 
 /** @param {string} text */
 export function print(text) {
@@ -106,20 +108,27 @@ function printGaps({ missing, guides, problem }, comparedFiles) {
 
 /** @param {import('./claude.mjs').Answer} answer */
 function printAnswer({ places, remarks, leftOut }) {
-  for (const { file, line, symbol, change, fix } of places) {
-    print(`\n  ${file}:${line}  ${symbol}`)
-    print(`    ${indentLines(change, 4)}`)
-    print(`    Fix: ${indentLines(fix, 9)}`)
-  }
-
-  if (remarks.length > 0) {
-    print('\n  Also:')
-    for (const { text } of remarks) print(`  - ${indentLines(withoutBullet(text), 4)}`)
-  }
-
+  places.forEach(printPlace)
+  printRemarks(remarks)
   if (leftOut.length > 0) {
     print(`\n  Left out ${count(leftOut.length, 'place')} that Claude named but the project does not have.`)
   }
+}
+
+/** @param {import('./trial/repair.mjs').ChangedPlace | import('./claude.mjs').Place} place */
+function printPlace(place) {
+  const { file, line, symbol, change, fix } = place
+  const isNewFile = 'isNewFile' in place && place.isNewFile
+  print(`\n  ${isNewFile ? `${file} (new file)` : `${file}:${line}`}  ${symbol}`)
+  print(`    ${indentLines(change, 4)}`)
+  print(`    Fix: ${indentLines(fix, 9)}`)
+}
+
+/** @param {import('./claude.mjs').Remark[]} remarks */
+function printRemarks(remarks) {
+  if (remarks.length === 0) return
+  print('\n  Also:')
+  for (const { text } of remarks) print(`  - ${indentLines(withoutBullet(text), 4)}`)
 }
 
 /**
@@ -146,13 +155,55 @@ export function printTogether({ conflicts, node, answer, notChecked }) {
 }
 
 /**
+ * Tells how a script of the project has ended.
+ * @param {ScriptResult} result
+ */
+export function printScript({ script, hasPassed, hasUsedFixer, seconds }) {
+  const help = hasUsedFixer ? ` after ${script.fixer.join(' ')}` : ''
+  printProgress(`  ${script.name} ${hasPassed ? 'passes' : 'fails'}${help} (${count(Math.ceil(seconds), 'second')})`)
+}
+
+const LAST_LINES = 20
+
+/**
+ * Prints what came out of the upgrade in the copy of the project.
+ * @param {TrialResult} trial
+ */
+export function printTrial({ after, places, remarks, silencedChecks, changedFiles, problem }) {
+  const names = results => joinWords(results.map(({ script }) => script.name))
+  const passing = after.filter(({ hasPassed }) => hasPassed)
+  const failingAsBefore = after.filter(({ hasPassed, hasNewProblem }) => !hasPassed && !hasNewProblem)
+  const failing = after.filter(({ hasNewProblem }) => hasNewProblem)
+
+  print('\nThe upgrade in a copy of the project')
+  if (problem) print(`  Not finished: ${indentLines(problem, 4)}`)
+  if (changedFiles.length > 0) print(`  ${count(changedFiles.length, 'file')} changed.`)
+  if (after.length === 0) print('  Nothing has checked the result, because no script of the project could.')
+  if (passing.length > 0) print(`  Passes with the new versions: ${names(passing)}.`)
+  if (failingAsBefore.length > 0) print(`  Fails in the same way as before the upgrade: ${names(failingAsBefore)}.`)
+  for (const { script, output } of failing) {
+    print(`\n  Fails with the new versions: ${script.name}`)
+    print(`    ${indentLines(output.split('\n').slice(-LAST_LINES).join('\n'), 4)}`)
+  }
+
+  if (places.length > 0) print(`\n  ${count(places.length, 'more place')} had to change:`)
+  places.forEach(printPlace)
+  printRemarks(remarks)
+  if (silencedChecks.length > 0) {
+    print('\n  Look at these changes, because they switch off a check:')
+    for (const text of silencedChecks) print(`  - ${text}`)
+  }
+}
+
+/**
  * Prints the last lines of the report: how much there is to do, and what is still unknown.
  * @param {Result[]} results
  * @param {TogetherResult} together
  * @param {HeldBack[]} heldBack
+ * @param {TrialResult | null} trial  null when the upgrade was not tried
  */
-export function printSummary(results, together, heldBack) {
-  const places = [...results, together].flatMap(({ answer }) => answer?.places ?? [])
+export function printSummary(results, together, heldBack, trial) {
+  const places = [...results, together].flatMap(({ answer }) => answer?.places ?? []).concat(trial?.places ?? [])
   const differentPlaces = new Set(places.map(({ file, line }) => `${file}:${line}`)) // Two upgrades can affect one line
   print(`\n${count(differentPlaces.size, 'place')} to change.`)
 
@@ -162,6 +213,14 @@ export function printSummary(results, together, heldBack) {
 
   const notChecked = results.filter(result => result.notChecked).map(result => describeUpgrade(result.upgrade))
   if (notChecked.length > 0) print(`Not checked: ${notChecked.join('; ')}.`)
+
+  const failing = trial?.after.filter(({ hasNewProblem }) => hasNewProblem) ?? []
+  if (failing.length > 0) print(`Fails with the new versions: ${failing.map(({ script }) => script.name).join(', ')}.`)
+
+  if (trial?.branch) {
+    print(`\nThe upgrade is in the new branch ${trial.branch}: one commit with the new versions, one with the code.`)
+    print(`See what has changed in the code: git show ${trial.branch}`)
+  }
 }
 
 /** @param {number} dollars */

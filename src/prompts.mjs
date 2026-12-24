@@ -173,14 +173,18 @@ ${listPackages(upgrades)}`,
 
 /** @param {Upgrade[]} upgrades */
 function listPackages(upgrades) {
-  return upgrades
-    .flatMap(upgrade => upgrade.packages)
+  return listDependencies(upgrades.flatMap(upgrade => upgrade.packages))
+}
+
+/** @param {import('./dependencies.mjs').Dependency[]} dependencies */
+export function listDependencies(dependencies) {
+  return dependencies
     .map(({ name, current, target }) => `- ${name} ${formatVersion(current)} → ${formatVersion(target)}`)
     .join('\n')
 }
 
 /** Joins the parts that apply, with an empty line in between */
-function joinParts(parts) {
+export function joinParts(parts) {
   return parts.filter(Boolean).join('\n\n')
 }
 
@@ -189,6 +193,6 @@ function joinParts(parts) {
  * @param {string} tag
  * @param {string} text
  */
-function asData(tag, text) {
+export function asData(tag, text) {
   return text === '' ? '' : `<${tag}>\n${text.replaceAll(`</${tag}>`, '').replaceAll('</upgrade>', '')}\n</${tag}>`
 }

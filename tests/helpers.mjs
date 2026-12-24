@@ -111,7 +111,36 @@ export function paddedToBlock(text) {
   return Buffer.concat([Buffer.from(text), Buffer.alloc((512 - (text.length % 512)) % 512)])
 }
 
-/** @typedef {{ stdout?: string | object, stderr?: string, exitCode?: number }} Behavior  what a program prints */
+/**
+ * Puts a program that plays npm first in the PATH. "npm install" installs nothing, but it writes a lock file. It fails
+ * when package.json has the dependency "not-installable". "npm run" runs a script like the real one.
+ * @param {TestContext} t
+ */
+export async function installFakeNpm(t) {
+  const program = `#!/usr/bin/env node
+const { spawnSync } = require('node:child_process')
+const { mkdirSync, readFileSync, writeFileSync } = require('node:fs')
+const [command, script] = process.argv.slice(2)
+const { scripts, dependencies = {} } = JSON.parse(readFileSync('package.json', 'utf8'))
+if (command === 'run') {
+  process.exitCode = spawnSync(scripts[script], { shell: true, stdio: 'inherit' }).status
+} else if (dependencies['not-installable']) {
+  console.error('npm error code E404')
+  process.exitCode = 1
+} else {
+  mkdirSync('node_modules', { recursive: true })
+  writeFileSync('package-lock.json', JSON.stringify({ versions: dependencies }))
+}
+`
+  const folder = await createFolder(t, {})
+  await writeFile(join(folder, 'npm'), program, { mode: 0o755 })
+  setVariable(t, 'PATH', folder + delimiter + process.env.PATH)
+}
+
+/**
+ * What a program prints, and which files it writes into the folder where it runs.
+ * @typedef {{ stdout?: string | object, stderr?: string, exitCode?: number, files?: Record<string, string> }} Behavior
+ */
 
 /**
  * @typedef {object} Call
@@ -127,13 +156,14 @@ export function paddedToBlock(text) {
  * @param {TestContext} t
  * @param {Behavior} behavior
  * @param {Behavior} [aboutAllTogether]  for the question about all upgrades together; the same when it is left out
+ * @param {Behavior} [whenChanging]  for the times when it may change files; the same when it is left out
  * @returns {Promise<() => Promise<Call[]>>} reads how the program was called, in the order of the calls
  */
-export async function installFakeClaude(t, behavior, aboutAllTogether = behavior) {
+export async function installFakeClaude(t, behavior, aboutAllTogether = behavior, whenChanging = behavior) {
   const folder = await createFolder(t, { 'calls.jsonl': '' })
   const callsFile = join(folder, 'calls.jsonl')
   const program = `#!/usr/bin/env node
-const { appendFileSync, readFileSync } = require('node:fs')
+const { appendFileSync, readFileSync, writeFileSync } = require('node:fs')
 const prompt = readFileSync(0, 'utf8')
 const args = process.argv.slice(2)
 const systemPromptFile = args[args.indexOf('--system-prompt-file') + 1]
@@ -141,10 +171,11 @@ const systemPrompt = args.includes('--system-prompt-file') ? readFileSync(system
 const call = { args, prompt, systemPrompt, env: process.env, folder: process.cwd() }
 appendFileSync(${JSON.stringify(callsFile)}, JSON.stringify(call) + '\\n')
 
+const behaviors = ${JSON.stringify({ usual: behavior, aboutAllTogether, whenChanging })}
 const isAboutAllTogether = /all upgraded at the same time/.test(prompt)
-const { stdout = '', stderr = '', exitCode = 0 } = isAboutAllTogether
-  ? ${JSON.stringify(aboutAllTogether)}
-  : ${JSON.stringify(behavior)}
+const situation = args.includes('acceptEdits') ? 'whenChanging' : isAboutAllTogether ? 'aboutAllTogether' : 'usual'
+const { stdout = '', stderr = '', exitCode = 0, files = {} } = behaviors[situation]
+for (const [file, text] of Object.entries(files)) writeFileSync(file, text)
 process.stdout.write(typeof stdout === 'string' ? stdout : JSON.stringify(stdout))
 process.stderr.write(stderr)
 process.exitCode = exitCode

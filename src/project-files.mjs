@@ -1,14 +1,10 @@
 // The files of the project: as they are now, or as they were at a commit.
 
-import { execFile } from 'node:child_process'
 import { readdir, readFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
-import { promisify } from 'node:util'
-
-const run = promisify(execFile)
+import { git, gitPaths } from './git.mjs'
 
 const SKIPPED_FOLDERS = new Set(['node_modules', 'dist', 'build', 'coverage', 'out'])
-const MAX_GIT_OUTPUT = 256 * 1024 * 1024 // bytes
 
 /**
  * @typedef {object} ProjectFiles
@@ -39,16 +35,15 @@ export function currentFiles(projectDir) {
  * @returns {Promise<ProjectFiles>}
  */
 export async function filesAtCommit(projectDir, commit) {
-  const git = (...args) => runGit(projectDir, args)
-  const id = await git('rev-parse', '--verify', '--end-of-options', `${commit}^{commit}`).catch(() => {
+  const id = await git(projectDir, 'rev-parse', '--verify', '--end-of-options', `${commit}^{commit}`).catch(() => {
     throw new Error(`git does not know the commit "${commit}"`)
   })
   // A shallow clone, like the ones on CI servers, may not have the commit where both began
-  const start = await git('merge-base', id.trim(), 'HEAD').catch(() => id)
+  const start = (await git(projectDir, 'merge-base', id.trim(), 'HEAD').catch(() => id)).trim()
   return {
-    read: path => git('show', `${start.trim()}:./${path}`).catch(() => null),
+    read: path => git(projectDir, 'show', `${start}:./${path}`).catch(() => null),
     list: async () => {
-      const paths = splitPaths(await git('ls-tree', '-r', '-z', '--name-only', start.trim()))
+      const paths = await gitPaths(projectDir, 'ls-tree', '-r', '-z', '--name-only', start)
       return paths.filter(path => !isInSkippedFolder(path))
     },
   }
@@ -64,27 +59,8 @@ function isInSkippedFolder(path) {
  * @param {string} projectDir
  * @returns {Promise<string[] | null>}
  */
-async function listFilesWithGit(projectDir) {
-  try {
-    return splitPaths(await runGit(projectDir, ['ls-files', '--cached', '--others', '--exclude-standard', '-z']))
-  } catch {
-    return null
-  }
-}
-
-/**
- * @param {string} folder
- * @param {string[]} args
- * @returns {Promise<string>} what git prints
- */
-async function runGit(folder, args) {
-  const { stdout } = await run('git', args, { cwd: folder, maxBuffer: MAX_GIT_OUTPUT })
-  return stdout
-}
-
-/** @param {string} output  paths with a zero byte after each of them */
-function splitPaths(output) {
-  return output.split('\0').filter(path => path !== '')
+function listFilesWithGit(projectDir) {
+  return gitPaths(projectDir, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').catch(() => null)
 }
 
 /**

@@ -152,8 +152,9 @@ function oldest(versions) {
  * Whether a version in package.json stands for the npm package with that name. "file:../lib", "workspace:*",
  * "user/repo" or "npm:other-package@1.0.0" do not. npm may well have a package with the same name, but it is not the
  * one that the project uses.
+ * @param {string} range
  */
-function isFromNpm(range) {
+export function isFromNpm(range) {
   const isStillThatPackage = /^(catalog|patch):/.test(range) // its version is in a shared list, or it has local changes
   const hasProtocolOrPath = /[:/]/.test(range)
   return isStillThatPackage || !hasProtocolOrPath
