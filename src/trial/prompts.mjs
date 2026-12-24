@@ -42,6 +42,9 @@ ${listDependencies(upgraded)}`,
 
     `The places in known_places have to change because of that. Make all these changes. The people who found them could not try them out, so look at the code first. When a place does not need its change, leave it as it is and say so in remarks. When the same problem occurs in other places too, repair it there as well.`,
 
+    remarks.length > 0 &&
+      `known_remarks can leave something open, like which versions of a server a new client still supports, because the new versions were not installed yet. When the code in node_modules answers it now, look it up, and change what does not fit in the project.`,
+
     `Work quickly: read all files that you need at once, and make all changes of a file together.`,
 
     before.length > 0 &&
