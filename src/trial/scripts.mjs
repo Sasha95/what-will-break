@@ -34,7 +34,7 @@ const OUTSIDE_OF_CI = { CI: '', GITHUB_ACTIONS: '' }
 export async function runScripts(scripts, projectFolder, onResult) {
   const results = []
   for (const script of scripts) {
-    const ended = await runScript(script.command, join(projectFolder, script.folder), MAX_SECONDS)
+    const ended = await runInFolderOf(script, script.command, projectFolder, MAX_SECONDS)
     const result = { ...ended, script, failedBefore: false, hasNewProblem: false, hasUsedFixer: false }
     results.push(result)
     onResult(result)
@@ -72,7 +72,7 @@ export async function runScriptsAgain(before, copy, onResult) {
 async function runScriptAgain(before, projectFolder, canMissSnapshots) {
   const { script, seconds } = before
   const maxSeconds = Math.min(MAX_SECONDS, 60 + 3 * seconds) // A script that takes much longer now is stuck
-  const run = (command, variables) => runScript(command, join(projectFolder, script.folder), maxSeconds, variables)
+  const run = (command, variables) => runInFolderOf(script, command, projectFolder, maxSeconds, variables)
 
   let ended = await run(script.command)
   // Without a problem before the upgrade, everything that the fixer changes has to do with the upgrade
@@ -95,15 +95,28 @@ async function runScriptAgain(before, projectFolder, canMissSnapshots) {
 }
 
 /**
- * Tests can print how much of every file they have covered. That long table says nothing about failures, but it would
- * push them out of the report and of what Claude gets to see.
- * @type {typeof runCommand}
+ * @param {Script} script
+ * @param {string[]} command  the one of the script or of its fixer
+ * @param {string} projectFolder
+ * @param {number} maxSeconds
+ * @param {Record<string, string>} [variables]  environment variables for this command alone
  */
-async function runScript(command, folder, maxSeconds, variables) {
-  const result = await runCommand(command, folder, maxSeconds, variables)
+async function runInFolderOf(script, command, projectFolder, maxSeconds, variables) {
+  const result = await runCommand(command, join(projectFolder, script.folder), maxSeconds, variables)
+  return { ...result, output: tidyUp(result.output, projectFolder) }
+}
+
+/**
+ * Leaves out what would only be in the way, in the report and for Claude.
+ * @param {string} output
+ * @param {string} projectFolder
+ */
+function tidyUp(output, projectFolder) {
+  // Tests can print a long table that says how much of every file they have covered, but nothing about failures
   const isTable = line => line.split('|').length > 5 // File | % Stmts | % Branch | % Funcs | % Lines | Uncovered Lines
-  const lines = result.output.split('\n').filter(line => !isTable(line))
-  return { ...result, output: lines.join('\n') }
+  const lines = output.split('\n').filter(line => !isTable(line))
+  // Nobody can open the files of the copy when it is gone. But the project has the same ones.
+  return lines.join('\n').replaceAll(`${projectFolder}/`, '')
 }
 
 /**
