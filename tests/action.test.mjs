@@ -12,7 +12,9 @@ import { claudeAnswer, createFolder, createRepository, installFakeClaude, withDo
 
 const ACTION = fileURLToPath(new URL('../action/main.mjs', import.meta.url))
 const DOWNLOADS = {
+  'https://registry.npmjs.org/react/latest': { version: '19.1.0', repository: 'react/react' },
   'https://registry.npmjs.org/react/19.1.0': { version: '19.1.0', repository: 'react/react' },
+  'https://registry.npmjs.org/react/18.3.1': { version: '18.3.1', repository: 'react/react' },
   'https://registry.npmjs.org/react/18.2.0': { version: '18.2.0' },
   'https://registry.npmjs.org/react': { versions: { '18.2.0': {}, '19.0.0': {}, '19.1.0': {} } },
   'https://api.github.com/repos/react/react/releases?per_page=100&page=1': [
@@ -128,7 +130,8 @@ test('changes its comment in the next run', async t => {
 
 test('says nothing when there is no breaking upgrade, unless it has said something before', async t => {
   const quiet = await startGithub(t, ['LGTM'])
-  await runAction(t, { api: quiet.api, newVersion: '^18.3.1' })
+  const { exitCode, log } = await runAction(t, { api: quiet.api, newVersion: '^18.3.1' })
+  assert.equal(exitCode, 0, log)
   assert.deepEqual(
     quiet.requests.map(({ method }) => method),
     ['GET'],
@@ -137,6 +140,16 @@ test('says nothing when there is no breaking upgrade, unless it has said somethi
   const corrected = await startGithub(t, ['<!-- what-will-break -->\nOld report'])
   await runAction(t, { api: corrected.api, newVersion: '^18.3.1' })
   assert.match(corrected.requests[1].body, /## No breaking upgrades\n/)
+})
+
+test('says what it could not check', async t => {
+  const { api, requests } = await startGithub(t, [])
+  const { exitCode } = await runAction(t, { api, newVersion: '^20.0.0' })
+  assert.equal(exitCode, 2)
+  assert.match(
+    requests[1].body,
+    /## No breaking upgrades\n\nNot checked: react \(npm does not have react@&#8203;20\.0\.0\)\.\n/,
+  )
 })
 
 test('fails when something breaks, but only when the user wants that', async t => {

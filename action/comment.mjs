@@ -1,6 +1,6 @@
 // The comment on the pull request. There is only one: later runs change it instead of writing another one.
 
-import { NOTHING_TO_CHECK } from '../src/report/report.mjs'
+import { NO_BREAKING_UPGRADES } from '../src/report/report.mjs'
 
 /** @typedef {import('./main.mjs').PullRequest} PullRequest */
 
@@ -18,7 +18,7 @@ export async function updateComment({ number, head }, report, folder) {
   const marker = `<!-- ${`what-will-break ${folder}`.trim()} -->` // Nobody sees it, and it tells which comment is ours
 
   const existing = await findComment(comments, marker)
-  const hasNothingToSay = report.startsWith(`## ${NOTHING_TO_CHECK.text}`)
+  const hasNothingToSay = report.trim() === `## ${NO_BREAKING_UPGRADES}`
   if (hasNothingToSay && !existing) return
 
   const body = [marker, shorten(report), describeOrigin(head.sha)].join('\n')
@@ -59,7 +59,7 @@ function shorten(report) {
 /** @param {string} commit */
 function describeOrigin(commit) {
   return `---
-<sub>Written by [what-will-break](https://github.com/Sasha95/what-will-break) for ${commit}. Claude has compared the code with what the authors of the packages wrote about the new versions. It can miss something, so run the tests too.</sub>`
+<sub>Written by [what-will-break](https://github.com/Sasha95/what-will-break) for ${commit}. Claude compares the code with what the authors of the packages wrote about the new versions. It can miss something, so run the tests too.</sub>`
 }
 
 /**

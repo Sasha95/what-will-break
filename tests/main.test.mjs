@@ -199,6 +199,14 @@ test('a failure of npm is not a clean result', async t => {
   const secondRequestFails = await run(t, [], { downloads: { ...DOWNLOADS, [versionsOf('react')]: 503 } })
   assert.match(secondRequestFails.stdout, /Not checked: registry\.npmjs\.org answered HTTP 503/)
   assert.equal(secondRequestFails.exitCode, 2)
+
+  await installFakeClaude(t, { stdout: claudeAnswer([]) })
+  const oneFails = await run(t, [], { downloads: { ...DOWNLOADS, [latestOf('vite')]: 503 } })
+  assert.match(
+    oneFails.stdout,
+    /\n0 places to change\n {2}Not checked: vite \(registry\.npmjs\.org answered HTTP 503\)\.\n$/,
+  )
+  assert.equal(oneFails.exitCode, 2)
 })
 
 test('a failure of GitHub is not a clean result', async t => {
@@ -366,6 +374,7 @@ test('a failure of the last check is not a clean result', async t => {
   await installFakeClaude(t, { stdout: claudeAnswer([]) }, failure)
   const { exitCode, stdout } = await run(t, [], TWO_UPGRADES)
   assert.match(stdout, /All upgrades together\n {2}Not checked by Claude: Claude Code failed: Usage limit reached\n/)
+  assert.match(stdout, /\n {2}Not checked: all upgrades together\.\n$/)
   assert.equal(exitCode, 2)
 })
 
@@ -501,6 +510,13 @@ Cannot be upgraded to the latest version yet: react.
 
   assert.equal(await main(['vite', '--markdown', 'report.md'], project), 0)
   assert.equal(await readFile(join(project, 'report.md'), 'utf8'), '## No breaking upgrades\n')
+
+  mockDownloads(t, { [latestOf('vite')]: 503 })
+  assert.equal(await main(['vite', '--markdown', 'report.md'], project), 2)
+  assert.equal(
+    await readFile(join(project, 'report.md'), 'utf8'),
+    '## No breaking upgrades\n\nNot checked: vite (registry.npmjs.org answered HTTP 503).\n',
+  )
 })
 
 test('names a migration guide that could not be read', async t => {

@@ -11,6 +11,7 @@ import { compareVersions, formatVersion } from '../upgrades/versions.mjs'
 /** @typedef {import('../trial/repair.mjs').ChangedPlace} ChangedPlace */
 /** @typedef {import('../trial/trial.mjs').TrialResult} TrialResult */
 /** @typedef {import('../upgrades/dependencies.mjs').Dependency} Dependency */
+/** @typedef {import('../upgrades/dependencies.mjs').Lookup} Lookup */
 /** @typedef {import('../upgrades/fitting-versions.mjs').HeldBack} HeldBack */
 /** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
 
@@ -34,8 +35,25 @@ const text = (...lines) => ({ type: 'text', lines })
 /** @returns {List} */
 const list = (title, items) => ({ type: 'list', title, items })
 
-/** The whole report when there is no breaking upgrade */
-export const NOTHING_TO_CHECK = heading('No breaking upgrades')
+export const NO_BREAKING_UPGRADES = 'No breaking upgrades'
+
+/**
+ * The whole report when there is no breaking upgrade.
+ * @param {Lookup[]} lookups
+ * @returns {Block[]}
+ */
+export function describeNothingToCheck(lookups) {
+  const failed = namesOfFailed(lookups)
+  return [heading(NO_BREAKING_UPGRADES), ...(failed.length > 0 ? [text(`Not checked: ${failed.join('; ')}.`)] : [])]
+}
+
+/**
+ * The packages that npm gave no answer about: "vite (registry.npmjs.org answered HTTP 503)"
+ * @param {Lookup[]} lookups
+ */
+function namesOfFailed(lookups) {
+  return lookups.filter(({ failed }) => failed).map(({ name, failed }) => `${name} (${failed})`)
+}
 
 /**
  * Names the packages that do not get their latest version, and why.
@@ -225,16 +243,21 @@ export function describeTrial(trial) {
 
 /**
  * Says how much there is to do, and what is still unknown.
+ * @param {Lookup[]} lookups
+ * @param {HeldBack[]} heldBack
  * @param {Result[]} results
  * @param {TogetherResult} together
- * @param {HeldBack[]} heldBack
  * @param {TrialResult | null} trial  null when the upgrade was not tried
  * @returns {Block[]}
  */
-export function describeSummary(results, together, heldBack, trial) {
+export function describeSummary(lookups, heldBack, results, together, trial) {
   const places = [...results, together].flatMap(({ answer }) => answer?.places ?? []).concat(trial?.places ?? [])
   const differentPlaces = new Set(places.map(({ file, line }) => `${file}:${line}`)) // Two upgrades can affect one line
-  const notChecked = results.filter(result => result.notChecked).map(result => describeUpgrade(result.upgrade))
+  const notChecked = [
+    ...results.filter(result => result.notChecked).map(({ upgrade }) => describeUpgrade(upgrade)),
+    ...(together.notChecked ? ['all upgrades together'] : []),
+    ...namesOfFailed(lookups),
+  ]
   const failing = trial?.after.filter(({ hasNewProblem }) => hasNewProblem) ?? []
   const older = [...heldBack, ...(trial?.setBack ?? [])]
   const namesIn = items => items.map(({ dependency }) => dependency.name).join(', ')

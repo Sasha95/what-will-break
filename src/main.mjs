@@ -78,7 +78,7 @@ async function checkProject(projectDir, options) {
   printUpgrades(upgrades, lookups, options)
   printReport(report.describeHeldBack(heldBack))
   if (upgrades.length === 0) {
-    await saveReport([report.NOTHING_TO_CHECK], projectDir, options)
+    await saveReport(report.describeNothingToCheck(lookups), projectDir, options)
     return exitCodeFor(lookups, [], null, null)
   }
 
@@ -101,7 +101,7 @@ async function checkProject(projectDir, options) {
     const { results, together } = await findAffectedCode(noted, all, project, claude)
     const trialResult = trial && (await runTrial(trial, results, together, claude))
     const aboutTrial = trialResult ? report.describeTrial(trialResult) : []
-    const summary = report.describeSummary(results, together, heldBack, trialResult)
+    const summary = report.describeSummary(lookups, heldBack, results, together, trialResult)
     printReport([...aboutTrial, ...summary])
     printCost(claude)
 
