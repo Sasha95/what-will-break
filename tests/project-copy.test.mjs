@@ -9,6 +9,7 @@ import {
   commitChanges,
   copyProject,
   createBranch,
+  deleteEmptiedFiles,
   findOriginalLine,
   ignoreNewFiles,
   listChangedFiles,
@@ -159,6 +160,20 @@ test('puts the accepted files into a new branch, without the results of scripts'
   assert.equal(git(project, 'status', '--porcelain'), '')
   assert.equal(git(project, 'branch', '--show-current'), 'main')
   assert.equal(await readIn(project, 'index.js'), 'old')
+})
+
+test('deletes the files that somebody has emptied', async t => {
+  const project = await createRepository(t, { '.eslintrc.json': '{\n}', 'empty.js': '', 'index.js': 'old' })
+  const copy = await copyForTest(t, project)
+  await writeFile(join(copy.folder, '.eslintrc.json'), '\n')
+  await writeFile(join(copy.folder, 'index.js'), 'new')
+  await writeFile(join(copy.folder, 'new.js'), '')
+
+  await deleteEmptiedFiles(copy)
+  await acceptChanges(copy)
+
+  assert.equal(git(copy.folder, 'status', '--porcelain'), 'D  .eslintrc.json\nM  index.js\nA  new.js')
+  assert.equal(await findOriginalLine(copy, '.eslintrc.json', 1), 1)
 })
 
 test('finds the original line of a changed one', async t => {

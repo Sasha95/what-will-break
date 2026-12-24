@@ -28,7 +28,8 @@ const MANAGERS = {
     addsPeers: true,
   },
   yarn1: {
-    install: ['yarn', 'install', '--non-interactive'],
+    // Without the last option it refuses packages that want a newer Node version. The others only print a warning.
+    install: ['yarn', 'install', '--non-interactive', '--ignore-engines'],
     runScript: ['yarn', 'run'],
     runProgram: ['yarn', 'run'],
     addsPeers: false,

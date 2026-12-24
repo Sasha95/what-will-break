@@ -6,7 +6,7 @@ import { printProgress, printScript } from '../report/terminal.mjs'
 import { compareVersions } from '../upgrades/versions.mjs'
 import { installAddedPackages, readPackageFiles } from './added-packages.mjs'
 import { installOlderVersions } from './older-versions.mjs'
-import { acceptChanges, acceptedState, findOriginalLine, ignoreNewFiles } from './project-copy.mjs'
+import { acceptChanges, acceptedState, deleteEmptiedFiles, findOriginalLine, ignoreNewFiles } from './project-copy.mjs'
 import { applyPrompt, CHANGE_RULES, repairPrompt } from './prompts.mjs'
 import { runScriptsAgain } from './scripts.mjs'
 
@@ -68,7 +68,7 @@ export async function repair(trial, known, claude) {
   try {
     if (known.places.length > 0) {
       printProgress(`Claude is changing the code (${count(known.places.length, 'place')})…`)
-      await change(applyPrompt(installed(), known.places, known.remarks))
+      await change(applyPrompt(installed(), known.places, known.remarks, before))
     }
     after = await runScriptsOf(trial)
     for (let repairs = 0; repairs < MAX_REPAIRS; repairs++) {
@@ -118,6 +118,7 @@ async function changeCode(trial, installed, prompt, claude) {
     answer = await claude.changeCode(prompt, copy.folder, CHANGE_RULES)
   } finally {
     notes = await installAddedPackages(manager, packageFiles)
+    await deleteEmptiedFiles(copy)
     await acceptChanges(copy)
   }
   const older = await installOlderVersions(trial, installed, answer.olderVersions)

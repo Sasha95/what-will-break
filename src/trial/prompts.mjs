@@ -17,7 +17,8 @@ export const CHANGE_RULES = joinParts([
   `Rules for the changes:
 - Change only what the upgrade needs, in the style of the code around it. The project has to do the same as before. No clean-ups, no new features, no comments about the upgrade.
 - Repair causes, not symptoms. Never delete, skip or weaken a test, never switch off or loosen a lint rule or a compiler option, and never silence an error with a cast or a comment. A test may expect something else only when the new version does it differently on purpose.
-- package.json has the new versions already, so never change them there. When the project needs another package, add it to package.json with the version that fits, or with "latest". Remove packages that it does not need any more. Never change lock files, node_modules or files that a script generates.
+- package.json has the new versions already, so never change them there. When the project needs another package, add it to package.json in alphabetical order, with the version that fits or with "latest". Remove packages that it does not need any more. Never change lock files, node_modules or files that a script generates.
+- When the project does not need a file any more, make it empty. what-will-break deletes it then.
 - Sometimes a package does not work with the new version of another one yet, and no change in the project can help. Then name the other one in olderVersions, with the newest version that works or a range for it like "^6.0.0", and with the reason in one sentence. what-will-break installs that version then. Name packages that belong together all at once. Never do that only because the new version needs many changes in the project.
 - When you are not sure how the new version works, read its types and code in node_modules.`,
 
@@ -31,8 +32,9 @@ export const CHANGE_RULES = joinParts([
  * @param {Dependency[]} upgraded
  * @param {Place[]} places
  * @param {Remark[]} remarks
+ * @param {ScriptResult[]} before  how the scripts ended before the upgrade. The same ones run after the changes.
  */
-export function applyPrompt(upgraded, places, remarks) {
+export function applyPrompt(upgraded, places, remarks, before) {
   return joinParts([
     `These packages were upgraded:
 ${listDependencies(upgraded)}`,
@@ -40,6 +42,9 @@ ${listDependencies(upgraded)}`,
     `The places in known_places have to change because of that. Make all these changes. The people who found them could not try them out, so look at the code first. When a place does not need its change, leave it as it is and say so in remarks. When the same problem occurs in other places too, repair it there as well.`,
 
     `Work quickly: read all files that you need at once, and make all changes of a file together.`,
+
+    before.length > 0 &&
+      `After that, what-will-break runs these scripts of the project, and shows you what fails: ${listScripts(before)}.`,
 
     asData('known_places', places.map(describePlace).join('\n\n')),
     asData('known_remarks', listRemarks(remarks)),

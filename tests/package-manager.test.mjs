@@ -11,7 +11,7 @@ test('finds the package manager by its lock file', async t => {
     'package-lock.json': ['{}', 'npm install --no-audit --no-fund'],
     'pnpm-lock.yaml': ['', 'pnpm install --no-frozen-lockfile --config.strictDepBuilds=false'],
     'bun.lock': ['{}', 'bun install'],
-    'yarn.lock': ['# yarn lockfile v1\n', 'yarn install --non-interactive'],
+    'yarn.lock': ['# yarn lockfile v1\n', 'yarn install --non-interactive --ignore-engines'],
   }
   for (const [file, [text, command]] of Object.entries(cases)) {
     const folder = await createFolder(t, { 'package.json': '{}', [file]: text })
@@ -29,7 +29,7 @@ test('believes package.json more than a lock file', async t => {
   assert.equal((await findPackageManager(folder)).install[0], 'pnpm')
 
   const oldYarn = await createFolder(t, { 'package.json': { packageManager: 'yarn@1.22.22' } })
-  assert.equal((await findPackageManager(oldYarn)).install.at(-1), '--non-interactive')
+  assert.equal((await findPackageManager(oldYarn)).install.at(-1), '--ignore-engines')
 })
 
 test('looks above the project folder, and takes npm when nothing tells', async t => {

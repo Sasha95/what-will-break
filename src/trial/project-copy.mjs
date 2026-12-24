@@ -3,6 +3,7 @@
 
 import { appendFile, cp, rm } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
+import { readTextInside } from '../tools/files.mjs'
 import { git, gitPaths } from '../tools/git.mjs'
 import { createTemporaryFolder } from '../tools/temporary-folder.mjs'
 
@@ -139,6 +140,17 @@ export async function undoAllChanges({ topFolder, start }) {
 }
 
 /**
+ * Claude cannot delete files, so it empties the ones that the project does not need any more. This deletes them.
+ * @param {ProjectCopy} copy  with changes that are not accepted yet
+ */
+export async function deleteEmptiedFiles({ topFolder }) {
+  for (const path of await gitPaths(topFolder, 'diff', '--name-only', '--no-renames', '--diff-filter=M', '-z')) {
+    const text = await readTextInside(topFolder, path)
+    if (text?.trim() === '') await rm(join(topFolder, path))
+  }
+}
+
+/**
  * Makes everything that has changed until now a part of the upgrade.
  * @param {ProjectCopy} copy
  */
@@ -203,6 +215,7 @@ export function diffOf({ folder, start }, file) {
 export async function findOriginalLine(copy, file, line) {
   const diff = await diffOf(copy, file)
   if (/^new file mode/m.test(diff)) return null
+  if (/^deleted file mode/m.test(diff)) return 1
 
   // Every "@@ -12,3 +14,2 @@" says: the 3 lines from line 12 on became the 2 lines from line 14 on. Without a number of
   // lines it is one line. When the number is 0, the line is the one before.

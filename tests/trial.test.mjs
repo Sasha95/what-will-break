@@ -106,17 +106,20 @@ const outcomeOf = ({ after }) =>
 test('changes the known places, then what the tests show, and puts it into a branch', async t => {
   const { project, prompts, result } = await tryUpgrade(t, {
     args: ['--fix'],
+    files: { 'old.config.js': 'module.exports = {}' },
     knownPlaces: [{}],
     missingPeers: [{ by: createDependency('react', '18.2.0', '19.1.0'), name: 'scheduler', range: '^1.0.0' }],
     claude: [
       folder => edit(folder, 'index.js', 'render(app)', 'const root = createRoot(app)\nroot.start()'),
       async folder => {
         await edit(folder, 'index.js', 'findDOMNode(app)', 'app.current')
-        await writeFile(join(folder, 'new.js'), '')
+        await writeFile(join(folder, 'new.config.js'), 'export default {}')
+        await writeFile(join(folder, 'old.config.js'), '') // Claude cannot delete it
         return {
           places: [
             { ...PLACE, line: 4, symbol: 'findDOMNode' },
-            { ...PLACE, file: 'new.js', line: 1, symbol: 'config' },
+            { ...PLACE, file: 'new.config.js', line: 1, symbol: 'config' },
+            { ...PLACE, file: 'old.config.js', line: 1, symbol: 'config' },
           ],
           remarks: [{ package: 'react', text: 'Look at the app in a browser.' }],
         }
@@ -131,6 +134,7 @@ test('changes the known places, then what the tests show, and puts it into a bra
     /<known_places>\nindex\.js:2 render\nPackage: react\nWhat is different: It is gone\.\nFix: createRoot\n/,
   )
   assert.match(prompts[0], /<known_remarks>\n- react needs scheduler \^1\.0\.0, which is not in package\.json\.\n/)
+  assert.match(prompts[0], /runs these scripts of the project, and shows you what fails: test\./)
   assert.match(prompts[1], /these scripts of the project fail with Node [\d.]+: test\./)
   assert.match(prompts[1], /<output>\n\$ npm run test\nfindDOMNode is not a function\n<\/output>/)
   assert.match(prompts[1], /<known_places>\nindex\.js:2 render\n<\/known_places>/)
@@ -140,18 +144,26 @@ test('changes the known places, then what the tests show, and puts it into a bra
     result.places.map(({ file, line, symbol, isNewFile }) => [file, line, symbol, isNewFile]),
     [
       ['index.js', 3, 'findDOMNode', false], // The line of the user's file, not of the changed one
-      ['new.js', 1, 'config', true],
+      ['new.config.js', 1, 'config', true],
+      ['old.config.js', 1, 'config', false],
     ],
   )
   assert.deepEqual(result.remarks, [{ package: 'react', text: 'Look at the app in a browser.' }])
-  assert.deepEqual(result.changedFiles, ['index.js', 'new.js', 'package-lock.json', 'package.json'])
+  const changedFiles = ['index.js', 'new.config.js', 'old.config.js', 'package-lock.json', 'package.json']
+  assert.deepEqual(result.changedFiles, changedFiles)
   assert.deepEqual([result.problem, result.silencedChecks], [null, []])
 
   assert.equal(result.branch, 'upgrade-dependencies')
-  const changes = git(project, 'log', '--format=%s', '--name-only', 'main..upgrade-dependencies')
+  const changes = git(project, 'log', '--format=%s', '--name-status', '--no-renames', 'main..upgrade-dependencies')
   assert.equal(
-    changes.replaceAll('\n\n', '\n'),
-    'Adapt the code to the new versions\nindex.js\nnew.js\nUpgrade 1 package\npackage-lock.json\npackage.json',
+    changes.replaceAll('\n\n', '\n').replaceAll('\t', ' '),
+    `Adapt the code to the new versions
+M index.js
+A new.config.js
+D old.config.js
+Upgrade 1 package
+M package-lock.json
+M package.json`,
   )
   assert.equal(git(project, 'show', 'upgrade-dependencies:index.js').split('\n')[1], 'const root = createRoot(app)')
   assert.equal(git(project, 'status', '--porcelain'), '')
