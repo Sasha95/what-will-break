@@ -1,7 +1,8 @@
 // Writes the new versions into the files that name them: package.json, the catalogs of a monorepo, and npm's lock file.
 
-import { readFile, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { readTextInside } from '../tools/files.mjs'
 import { isFromNpm } from '../upgrades/dependencies.mjs'
 import { formatVersion } from '../upgrades/versions.mjs'
 
@@ -19,26 +20,20 @@ const NPM_LOCK_FILES = ['package-lock.json', 'npm-shrinkwrap.json']
  */
 export async function writeNewVersions(projectFolder, packageFolders, dependencies) {
   const versions = new Map(dependencies.map(({ name, target }) => [name, formatVersion(target)]))
-  for (const folder of packageFolders) {
-    await changeFile(join(projectFolder, folder, 'package.json'), text => updatePackageJson(text, versions))
+  /**
+   * @param {string} file
+   * @param {(text: string, versions: NewVersions) => string} change
+   */
+  const changeFile = async (file, change) => {
+    const text = await readTextInside(projectFolder, file)
+    if (text === null) return
+    const changed = change(text, versions)
+    if (changed !== text) await writeFile(join(projectFolder, file), changed)
   }
-  for (const file of SETTINGS_FILES) {
-    await changeFile(join(projectFolder, file), text => updateSettings(text, versions))
-  }
-  for (const file of NPM_LOCK_FILES) {
-    await changeFile(join(projectFolder, file), text => forgetVersions(text, versions))
-  }
-}
 
-/**
- * @param {string} path
- * @param {(text: string) => string} change
- */
-async function changeFile(path, change) {
-  const text = await readFile(path, 'utf8').catch(() => null)
-  if (text === null) return
-  const changed = change(text)
-  if (changed !== text) await writeFile(path, changed)
+  for (const folder of packageFolders) await changeFile(join(folder, 'package.json'), updatePackageJson)
+  for (const file of SETTINGS_FILES) await changeFile(file, updateSettings)
+  for (const file of NPM_LOCK_FILES) await changeFile(file, forgetVersions)
 }
 
 /**

@@ -1,7 +1,8 @@
 // The files of the project: as they are now, or as they were at a commit.
 
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir } from 'node:fs/promises'
 import { join, relative } from 'node:path'
+import { readTextInside } from '../tools/files.mjs'
 import { git, gitPaths } from '../tools/git.mjs'
 
 const SKIPPED_FOLDERS = new Set(['node_modules', 'dist', 'build', 'coverage', 'out'])
@@ -19,7 +20,7 @@ const SKIPPED_FOLDERS = new Set(['node_modules', 'dist', 'build', 'coverage', 'o
  */
 export function currentFiles(projectDir) {
   return {
-    read: path => readFile(join(projectDir, path), 'utf8').catch(() => null),
+    read: path => readTextInside(projectDir, path),
     list: async () => {
       const paths = (await listFilesWithGit(projectDir)) ?? (await listFiles(projectDir, projectDir))
       return paths.filter(path => !isInSkippedFolder(path))

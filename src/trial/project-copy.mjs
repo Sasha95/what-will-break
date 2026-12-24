@@ -84,6 +84,7 @@ async function copyAuthor(original, topFolder) {
 }
 
 /**
+ * A link becomes a file, so that no script in the copy can change what it leads to.
  * @param {string} original
  * @param {string} topFolder
  */
@@ -91,7 +92,8 @@ async function copyEnvironmentFiles(original, topFolder) {
   const onlyThese = [`:(glob)**/${ENVIRONMENT_FILES}`, ':(glob,exclude)**/node_modules/**']
   const ignored = ['--others', '--ignored', '--exclude-standard']
   for (const path of await gitPaths(original, 'ls-files', '-z', ...ignored, '--', ...onlyThese)) {
-    await cp(join(original, path), join(topFolder, path))
+    const copied = cp(join(original, path), join(topFolder, path), { dereference: true })
+    await copied.catch(() => null) // A link can lead nowhere. When a script needs the file, it will say so.
   }
 }
 

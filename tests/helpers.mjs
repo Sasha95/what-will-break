@@ -129,12 +129,24 @@ export function paddedToBlock(text) {
 }
 
 /**
- * Puts a program that plays npm first in the PATH. "npm install" installs nothing, but it writes a lock file. It fails
- * when package.json has the dependency "not-installable". "npm run" runs a script like the real one.
+ * Puts a program first in the PATH, for the time of the test.
+ * @param {TestContext} t
+ * @param {string} name
+ * @param {string} code  for Node
+ */
+export async function installProgram(t, name, code) {
+  const folder = await createFolder(t, {})
+  await writeFile(join(folder, name), `#!/usr/bin/env node\n${code}`, { mode: 0o755 })
+  setVariable(t, 'PATH', folder + delimiter + process.env.PATH)
+}
+
+/**
+ * Installs a program that plays npm. "npm install" installs nothing, but it writes a lock file. It fails when
+ * package.json has the dependency "not-installable". "npm run" runs a script like the real one.
  * @param {TestContext} t
  */
 export async function installFakeNpm(t) {
-  const program = `#!/usr/bin/env node
+  const code = `
 const { spawnSync } = require('node:child_process')
 const { mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const [command, script] = process.argv.slice(2)
@@ -149,9 +161,7 @@ if (command === 'run') {
   writeFileSync('package-lock.json', JSON.stringify({ versions: dependencies }))
 }
 `
-  const folder = await createFolder(t, {})
-  await writeFile(join(folder, 'npm'), program, { mode: 0o755 })
-  setVariable(t, 'PATH', folder + delimiter + process.env.PATH)
+  await installProgram(t, 'npm', code)
 }
 
 /**
@@ -169,7 +179,7 @@ if (command === 'run') {
  */
 
 /**
- * Puts a program that plays Claude Code first in the PATH.
+ * Installs a program that plays Claude Code.
  * @param {TestContext} t
  * @param {Behavior} behavior
  * @param {Behavior} [aboutAllTogether]  for the question about all upgrades together; the same when it is left out
@@ -177,9 +187,8 @@ if (command === 'run') {
  * @returns {Promise<() => Promise<Call[]>>} reads how the program was called, in the order of the calls
  */
 export async function installFakeClaude(t, behavior, aboutAllTogether = behavior, whenChanging = behavior) {
-  const folder = await createFolder(t, { 'calls.jsonl': '' })
-  const callsFile = join(folder, 'calls.jsonl')
-  const program = `#!/usr/bin/env node
+  const callsFile = join(await createFolder(t, { 'calls.jsonl': '' }), 'calls.jsonl')
+  const code = `
 const { appendFileSync, readFileSync, writeFileSync } = require('node:fs')
 const prompt = readFileSync(0, 'utf8')
 const args = process.argv.slice(2)
@@ -197,8 +206,8 @@ process.stdout.write(typeof stdout === 'string' ? stdout : JSON.stringify(stdout
 process.stderr.write(stderr)
 process.exitCode = exitCode
 `
-  await writeFile(join(folder, 'claude'), program, { mode: 0o755 })
-  setVariable(t, 'PATH', folder + delimiter + process.env.PATH)
+  await installProgram(t, 'claude', code)
+  setVariable(t, 'XDG_CACHE_HOME', await createFolder(t, {})) // It has said nothing yet that could be remembered
   return async () => {
     const calls = await readFile(callsFile, 'utf8')
     return calls.trim().split('\n').filter(Boolean).map(line => JSON.parse(line))

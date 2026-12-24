@@ -4,6 +4,7 @@ import { rmSync } from 'node:fs'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { onExit } from './on-exit.mjs'
 
 /**
  * @typedef {object} TemporaryFolder
@@ -17,12 +18,11 @@ const REMOVE_ALL = { recursive: true, force: true, maxRetries: 5, retryDelay: 20
 /** @returns {Promise<TemporaryFolder>} */
 export async function createTemporaryFolder() {
   const path = await realpath(await mkdtemp(join(tmpdir(), 'what-will-break-')))
-  const removeNow = () => rmSync(path, REMOVE_ALL)
-  process.once('exit', removeNow) // For Ctrl+C: then nobody gets to calling remove()
+  const cancel = onExit(() => rmSync(path, REMOVE_ALL))
   return {
     path,
     remove: async () => {
-      process.off('exit', removeNow)
+      cancel()
       await rm(path, REMOVE_ALL)
     },
   }

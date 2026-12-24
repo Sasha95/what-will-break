@@ -17,6 +17,7 @@ import {
   fileList,
   installFakeClaude,
   installFakeNpm,
+  installProgram,
   mockDownloads,
   published,
   withDownloads,
@@ -535,6 +536,24 @@ The upgrade in a copy of the project
   await assert.rejects(access(change.folder)) // The copy is gone
 })
 
+test('--fix does not pay again for a check that was just made', async t => {
+  const repairs = { stdout: claudeAnswer([]), files: { 'src/main.jsx': 'createRoot(root).render(<App />)' } }
+  const calls = await installFakeClaude(t, { stdout: claudeAnswer([FOUND_PLACE]) }, undefined, repairs)
+  const { project, stdout: firstReport } = await runInRepository(t, [])
+  assert.equal((await calls()).length, 1)
+
+  const output = captureOutput(t)
+  assert.equal(await main(['--fix'], project), 0)
+  const [, ...newCalls] = await calls()
+  assert.deepEqual(
+    newCalls.map(({ args }) => args.includes('acceptEdits')),
+    [true],
+  )
+  const upToSummary = firstReport.slice(0, firstReport.indexOf('\n1 place to change\n'))
+  assert.ok(output.stdout.startsWith(upToSummary))
+  assert.match(output.stderr, /Used 1 answer from an earlier run of Claude, because the questions were the same\./)
+})
+
 test('--try shows what still fails, and leaves the project alone', async t => {
   await installFakeClaude(t, { stdout: claudeAnswer([]) })
   const { project, exitCode, stdout } = await runInRepository(t, ['--try'])
@@ -548,28 +567,42 @@ test('--try shows what still fails, and leaves the project alone', async t => {
   )
 })
 
-test('Ctrl+C stops the scripts and removes the copy', async t => {
-  await installFakeNpm(t)
-  const notes = join(await createFolder(t, { 'signs-of-life.txt': '' }), 'signs-of-life.txt')
-  const project = await createRepository(t, {
-    ...TESTED_PROJECT,
-    'test.js': `setInterval(() => require('node:fs').appendFileSync(${JSON.stringify(notes)}, __dirname + ','), 10)`,
-  })
-  const child = spawn(process.execPath, [...withDownloads(DOWNLOADS), COMMAND, '--try'], { cwd: project })
-  const ended = once(child, 'exit')
+/** A program that never ends. It writes the folder where it runs into a file again and again. */
+const signsOfLife = file => `
+  setInterval(() => require('node:fs').appendFileSync(${JSON.stringify(file)}, process.cwd() + ','), 10)`
 
-  let written = ''
-  while (written === '') {
-    await wait(50)
-    written = await readFile(notes, 'utf8')
-  }
+/**
+ * Starts what-will-break as a program of its own. As soon as the program that never ends has shown a sign of life,
+ * presses Ctrl+C, and makes sure that both have stopped.
+ * @param {string} project
+ * @param {string[]} args
+ * @param {string} file  the one with the signs of life
+ * @returns {Promise<string>} the folder where the other program was
+ */
+async function interrupt(project, args, file) {
+  const child = spawn(process.execPath, [...withDownloads(DOWNLOADS), COMMAND, ...args], { cwd: project })
+  const ended = once(child, 'exit')
+  while ((await readFile(file, 'utf8')) === '') await wait(50)
   child.kill('SIGINT')
   assert.deepEqual(await ended, [130, null])
 
-  written = await readFile(notes, 'utf8')
-  const [copy] = written.split(',')
+  const written = await readFile(file, 'utf8')
+  await wait(200)
+  assert.equal(await readFile(file, 'utf8'), written)
+  return written.split(',')[0]
+}
+
+test('Ctrl+C stops the scripts and removes the copy', async t => {
+  await installFakeNpm(t)
+  const file = join(await createFolder(t, { 'signs-of-life.txt': '' }), 'signs-of-life.txt')
+  const project = await createRepository(t, { ...TESTED_PROJECT, 'test.js': signsOfLife(file) })
+  const copy = await interrupt(project, ['--try'], file)
   assert.notEqual(copy, project)
   await assert.rejects(access(copy))
-  await wait(200)
-  assert.equal(await readFile(notes, 'utf8'), written)
+})
+
+test('Ctrl+C stops Claude', async t => {
+  const file = join(await createFolder(t, { 'signs-of-life.txt': '' }), 'signs-of-life.txt')
+  await installProgram(t, 'claude', signsOfLife(file))
+  await interrupt(await createFolder(t, PROJECT), [], file)
 })

@@ -4,9 +4,11 @@
 // Claude can only read files. In the copy that --try and --fix make, it can change them. It never runs a command.
 
 import { execFile } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, relative, resolve, sep } from 'node:path'
+import { relative, resolve } from 'node:path'
+import { readTextInside } from './files.mjs'
+import { findAnswer, fingerprint, keepAnswer } from './memory.mjs'
+import { onExit } from './on-exit.mjs'
 
 /**
  * A place in the code that has to change.
@@ -24,6 +26,14 @@ import { join, relative, resolve, sep } from 'node:path'
  * @typedef {object} Remark
  * @property {string} package
  * @property {string} text
+ */
+
+/**
+ * What the questions are about.
+ * @typedef {object} Project
+ * @property {string} folder
+ * @property {string} systemPromptFile  what Claude is told before every question
+ * @property {string} state  a fingerprint of the system prompt and of all files
  */
 
 /**
@@ -89,20 +99,31 @@ const ONLY_WRITES = ['--tools', '', '--model', 'haiku', '--system-prompt', 'You 
 export class ClaudeCode {
   /** The price of all runs in dollars, at API prices. With a subscription they count against its limits instead. */
   cost = 0
+  /** How many answers were known from an earlier run, and cost nothing */
+  knownAnswers = 0
+  #asksAgain
+
+  /** @param {boolean} [asksAgain]  whether to ask also when the answer is known from an earlier run */
+  constructor(asksAgain = false) {
+    this.#asksAgain = asksAgain
+  }
 
   /**
    * Lets Claude look for affected places in the project.
    * @param {string} prompt
-   * @param {string} projectDir
-   * @param {string} systemPromptFile
-   * @param {string[]} [otherFolders]  more folders that Claude may read
+   * @param {Project} project
+   * @param {string[]} [otherFolders]  more folders that Claude may read. They are temporary.
    * @returns {Promise<Answer>}
    */
-  async findAffectedCode(prompt, projectDir, systemPromptFile, otherFolders = []) {
-    const folders = otherFolders.length > 0 ? ['--add-dir', ...otherFolders] : []
-    const args = [...CAN_READ, ...ANSWERS_WITH_PLACES, '--system-prompt-file', systemPromptFile, ...folders]
-    const { structured_output: answer } = await this.#run(prompt, projectDir, args)
-    return checkPlaces(answer, projectDir)
+  async findAffectedCode(prompt, project, otherFolders = []) {
+    // The temporary folders have other names every time, but that does not make it another question
+    const question = otherFolders.reduce((text, folder, index) => text.replaceAll(folder, `folder ${index}`), prompt)
+    return this.#askOnce([question, project.state], async () => {
+      const folders = otherFolders.length > 0 ? ['--add-dir', ...otherFolders] : []
+      const args = [...CAN_READ, ...ANSWERS_WITH_PLACES, '--system-prompt-file', project.systemPromptFile, ...folders]
+      const { structured_output: answer } = await this.#run(prompt, project.folder, args)
+      return checkPlaces(answer, project.folder)
+    })
   }
 
   /**
@@ -124,8 +145,26 @@ export class ClaudeCode {
    * @returns {Promise<string>}
    */
   async shorten(prompt) {
-    const { result } = await this.#run(prompt, tmpdir(), ONLY_WRITES)
-    return result
+    return this.#askOnce([prompt], async () => (await this.#run(prompt, tmpdir(), ONLY_WRITES)).result)
+  }
+
+  /**
+   * Finds the answer from an earlier run, or else asks.
+   * @template Answer
+   * @param {string[]} question  everything that the answer depends on
+   * @param {() => Promise<Answer>} ask
+   * @returns {Promise<Answer>}
+   */
+  async #askOnce(question, ask) {
+    const key = fingerprint([process.env.ANTHROPIC_MODEL ?? '', ...question])
+    const known = this.#asksAgain ? null : await findAnswer(key)
+    if (known !== null) {
+      this.knownAnswers++
+      return known
+    }
+    const answer = await ask()
+    await keepAnswer(key, answer)
+    return answer
   }
 
   /**
@@ -142,15 +181,17 @@ export class ClaudeCode {
     const options = { cwd: folder, env, timeout: TIMEOUT_MINUTES * 60_000, maxBuffer: 64 * 1024 * 1024 }
 
     return new Promise((resolveAnswer, reject) => {
-      const { stdin } = execFile('claude', [...ALWAYS, ...args], options, (error, stdout, stderr) => {
+      const program = execFile('claude', [...ALWAYS, ...args], options, (error, stdout, stderr) => {
         const answer = parseJson(stdout)
         this.cost += answer?.total_cost_usd ?? 0
         const isComplete = !args.includes('--json-schema') || answer?.structured_output
         if (answer && !answer.is_error && isComplete) resolveAnswer(answer)
         else reject(new Error(explainFailure(error, answer, stderr)))
       })
-      stdin?.on('error', () => {}) // Claude Code did not start; the callback above reports it
-      stdin?.end(prompt)
+      const cancelStop = onExit(() => program.kill())
+      program.on('exit', cancelStop)
+      program.stdin?.on('error', () => {}) // Claude Code did not start; the callback above reports it
+      program.stdin?.end(prompt)
     })
   }
 }
@@ -191,20 +232,11 @@ async function checkPlaces({ places, remarks }, projectDir) {
   const leftOut = []
   for (const place of places) {
     const file = relative(projectDir, resolve(projectDir, place.file))
-    const isInsideProject = file.split(sep)[0] !== '..'
-    const lineCount = isInsideProject ? await countLines(join(projectDir, file)) : 0
+    const text = await readTextInside(projectDir, file)
+    const lineCount = text === null ? 0 : text.split('\n').length
     if (place.line >= 1 && place.line <= lineCount) existing.push({ ...place, file })
     else leftOut.push(place)
   }
   existing.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line)
   return { places: existing, remarks, leftOut }
-}
-
-/** @param {string} path */
-async function countLines(path) {
-  try {
-    return (await readFile(path, 'utf8')).split('\n').length
-  } catch {
-    return 0
-  }
 }

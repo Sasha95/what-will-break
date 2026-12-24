@@ -11,6 +11,7 @@ test('checks the latest version of everything by default', () => {
     keepsResult: false,
     scripts: [],
     markdownFile: null,
+    asksAgain: false,
     wantsHelp: false,
   })
 })

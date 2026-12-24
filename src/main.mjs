@@ -20,6 +20,7 @@ import * as report from './report/report.mjs'
 import { print, printCost, printProgress, printReport, printUpgrades } from './report/terminal.mjs'
 import { ClaudeCode } from './tools/claude.mjs'
 import { mapWithLimit } from './tools/concurrency.mjs'
+import { forgetOldAnswers } from './tools/memory.mjs'
 import { prepareTrial, runTrial } from './trial/trial.mjs'
 import { listChangedDependencies, listDependencies, lookUp } from './upgrades/dependencies.mjs'
 import { findFittingVersions } from './upgrades/requirements.mjs'
@@ -89,13 +90,14 @@ async function checkProject(projectDir, options) {
       return exitCodeFor(lookups, noted, null, null)
     }
 
-    const claude = new ClaudeCode()
+    await forgetOldAnswers()
+    const claude = new ClaudeCode(options.asksAgain)
     const { results, together } = await findAffectedCode(noted, dependencies, projectDir, sourceFiles, claude)
     const trialResult = trial && (await runTrial(trial, results, together, claude))
     const aboutTrial = trialResult ? report.describeTrial(trialResult) : []
     const summary = report.describeSummary(results, together, heldBack, trialResult)
     printReport([...aboutTrial, ...summary])
-    printCost(claude.cost)
+    printCost(claude)
 
     const details = [...results.flatMap(report.describeResult), ...report.describeTogether(together), ...aboutTrial]
     await saveReport([...summary, ...details, ...report.describeHeldBack(heldBack)], projectDir, options)

@@ -58,6 +58,17 @@ test('copies the project with everything that is not committed yet', async t => 
   assert.match(git(project, 'status', '--porcelain'), /M changed\.js/)
 })
 
+test('copies linked environment files, so that scripts cannot change the originals', async t => {
+  const outside = await createFolder(t, { 'shared.env': 'A=1' })
+  const project = await createRepository(t, { '.gitignore': '.env*' })
+  await symlink(join(outside, 'shared.env'), join(project, '.env'))
+  await symlink('nowhere', join(project, '.env.local'))
+
+  const copy = await copyForTest(t, project)
+  await writeFile(join(copy.folder, '.env'), 'A=2')
+  assert.equal(await readIn(outside, 'shared.env'), 'A=1')
+})
+
 test('refuses uncommitted changes when the result becomes a branch', async t => {
   const project = await createRepository(t, { 'index.js': 'old' })
   await writeFile(join(project, 'notes.txt'), 'A new file does not matter')

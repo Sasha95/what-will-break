@@ -94,9 +94,13 @@ export function printScript({ script, hasPassed, hasUsedFixer, seconds }) {
   printProgress(`  ${script.name} ${hasPassed ? 'passes' : 'fails'}${help} (${count(Math.ceil(seconds), 'second')})`)
 }
 
-/** @param {number} dollars */
-export function printCost(dollars) {
-  if (dollars > 0) printProgress(`Claude: $${dollars.toFixed(2)} at API prices. A subscription covers it.`)
+/** @param {import('../tools/claude.mjs').ClaudeCode} claude */
+export function printCost({ cost, knownAnswers }) {
+  if (cost > 0) printProgress(`Claude: $${cost.toFixed(2)} at API prices. A subscription covers it.`)
+  if (knownAnswers > 0) {
+    const answers = `${count(knownAnswers, 'answer')} from an earlier run`
+    printProgress(`Used ${answers} of Claude, because the questions were the same. --ask-again gets new ones.`)
+  }
 }
 
 /** Moves every line after the first one to the right, to where the first one starts */

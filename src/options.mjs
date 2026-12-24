@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util'
  * @property {boolean} keepsResult  put the upgraded and fixed project into a new git branch
  * @property {string[]} scripts  the scripts to run in the copy; empty when what-will-break has to choose
  * @property {string | null} markdownFile  where to write the report as Markdown
+ * @property {boolean} asksAgain  ask Claude also when the answers are known from an earlier run
  * @property {boolean} wantsHelp
  */
 
@@ -26,6 +27,7 @@ lines that have to change. Name packages to check only these: "react", "react@18
   --since <commit>   check the upgrades that were made since a commit, for example "origin/main"
   --markdown <file>  also write the report to a file, as Markdown
   --dry-run          list the upgrades and what is known about them, without running Claude
+  --ask-again        do not use Claude's answers from the last 24 hours, although the code is the same
 
 Exit codes: 0 nothing to change, 1 something has to change, 2 the check failed or is incomplete.`
 
@@ -48,6 +50,7 @@ export function readOptions(args) {
         .map(name => name.trim())
         .filter(name => name !== '') ?? [],
     markdownFile: values.markdown ?? null,
+    asksAgain: values['ask-again'] ?? false,
     wantsHelp: values.help ?? false,
   }
   const problem = findContradiction(options)
@@ -67,6 +70,7 @@ function parse(args) {
         since: { type: 'string' },
         markdown: { type: 'string' },
         'dry-run': { type: 'boolean' },
+        'ask-again': { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
     })

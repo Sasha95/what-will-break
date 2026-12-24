@@ -7,24 +7,23 @@ import { claudeAnswer, createFolder, installFakeClaude, setVariable } from './he
 /** Creates a project with one file of three lines, src/main.js, and a system prompt */
 async function createProject(t) {
   const folder = await createFolder(t, { 'src/main.js': 'one\ntwo\nthree', 'system.txt': 'You review upgrades.' })
-  return { folder, systemPromptFile: join(folder, 'system.txt') }
+  return { folder, systemPromptFile: join(folder, 'system.txt'), state: 'as it is now' }
 }
 
 /** Lets a new Claude check a new project */
 async function check(t) {
-  const { folder, systemPromptFile } = await createProject(t)
-  return new ClaudeCode().findAffectedCode('What breaks?', folder, systemPromptFile)
+  return new ClaudeCode().findAffectedCode('What breaks?', await createProject(t))
 }
 
 const valueOf = (args, option) => args[args.indexOf(option) + 1]
 
 test('gives Claude the question in the project folder', async t => {
   const readCalls = await installFakeClaude(t, { stdout: claudeAnswer([]) })
-  const { folder, systemPromptFile } = await createProject(t)
-  await new ClaudeCode().findAffectedCode('What breaks?', folder, systemPromptFile)
+  const project = await createProject(t)
+  await new ClaudeCode().findAffectedCode('What breaks?', project)
 
   const [call] = await readCalls()
-  assert.equal(call.folder, folder)
+  assert.equal(call.folder, project.folder)
   assert.equal(call.prompt, 'What breaks?')
   assert.equal(call.systemPrompt, 'You review upgrades.')
   assert.ok(!call.args.includes('--add-dir'))
@@ -32,8 +31,7 @@ test('gives Claude the question in the project folder', async t => {
 
 test('lets Claude read more folders when it has to compare files', async t => {
   const readCalls = await installFakeClaude(t, { stdout: claudeAnswer([]) })
-  const { folder, systemPromptFile } = await createProject(t)
-  await new ClaudeCode().findAffectedCode('What breaks?', folder, systemPromptFile, ['/tmp/one', '/tmp/two'])
+  await new ClaudeCode().findAffectedCode('What breaks?', await createProject(t), ['/tmp/one', '/tmp/two'])
   const [{ args }] = await readCalls()
   assert.deepEqual(args.slice(-3), ['--add-dir', '/tmp/one', '/tmp/two'])
 })
@@ -76,13 +74,45 @@ test('lets a small model shorten a text, without any tools', async t => {
 })
 
 test('adds up what the runs cost, also when one fails', async t => {
-  const { folder, systemPromptFile } = await createProject(t)
+  const project = await createProject(t)
   const claude = new ClaudeCode()
   await installFakeClaude(t, { stdout: { ...claudeAnswer([]), total_cost_usd: 0.25 } })
-  await claude.findAffectedCode('What breaks?', folder, systemPromptFile)
+  await claude.findAffectedCode('What breaks?', project)
   await installFakeClaude(t, { stdout: { is_error: true, result: 'Overloaded', total_cost_usd: 0.5 }, exitCode: 1 })
-  await assert.rejects(claude.findAffectedCode('What breaks?', folder, systemPromptFile))
+  await assert.rejects(claude.findAffectedCode('What breaks?', project))
   assert.equal(claude.cost, 0.75)
+})
+
+test('does not ask the same question about the same code again', async t => {
+  const readCalls = await installFakeClaude(t, { stdout: claudeAnswer([{ file: 'src/main.js', line: 2 }]) })
+  const project = await createProject(t)
+  const ask = async ({ asksAgain = false, state = project.state, folder = '/tmp/one' } = {}) => {
+    const claude = new ClaudeCode(asksAgain)
+    const { places } = await claude.findAffectedCode(`Compare ${folder}.`, { ...project, state }, [folder])
+    assert.equal(places.length, 1)
+    return claude.knownAnswers
+  }
+  assert.equal(await ask(), 0)
+  assert.equal(await ask(), 1)
+  assert.equal(await ask({ folder: '/tmp/two' }), 1) // Temporary folders have another name every time
+  assert.equal((await readCalls()).length, 1)
+
+  assert.equal(await ask({ state: 'changed' }), 0)
+  assert.equal(await ask({ asksAgain: true }), 0)
+  setVariable(t, 'ANTHROPIC_MODEL', 'sonnet')
+  assert.equal(await ask(), 0)
+  assert.equal((await readCalls()).length, 4)
+})
+
+test('asks again after a failure', async t => {
+  const project = await createProject(t)
+  await installFakeClaude(t, { stdout: { is_error: true, result: 'Overloaded' }, exitCode: 1 })
+  await assert.rejects(new ClaudeCode().findAffectedCode('What breaks?', project))
+  const { XDG_CACHE_HOME } = process.env
+  await installFakeClaude(t, { stdout: claudeAnswer([{ file: 'src/main.js' }]) })
+  setVariable(t, 'XDG_CACHE_HOME', XDG_CACHE_HOME)
+  const { places } = await new ClaudeCode().findAffectedCode('What breaks?', project)
+  assert.equal(places.length, 1)
 })
 
 test('returns the places in order and separates the ones that do not exist', async t => {

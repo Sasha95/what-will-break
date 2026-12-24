@@ -7,6 +7,7 @@ import { describeFiles, findImportLines } from '../project/source-files.mjs'
 import { describeResult, describeTogether } from '../report/report.mjs'
 import { printProgress, printReport } from '../report/terminal.mjs'
 import { mapWithLimit } from '../tools/concurrency.mjs'
+import { fingerprint } from '../tools/memory.mjs'
 import { createTemporaryFolder } from '../tools/temporary-folder.mjs'
 import { findConflicts, neededNodeVersion } from '../upgrades/requirements.mjs'
 import { writeBriefing } from './briefing.mjs'
@@ -77,12 +78,17 @@ export function collectNotes(upgrades, sourceFiles) {
  */
 export async function findAffectedCode(results, dependencies, projectDir, sourceFiles, claude) {
   const upgrades = results.map(({ upgrade }) => upgrade)
+  const instructions = systemPrompt(describeFiles(sourceFiles, upgrades.flatMap(namesOf)))
   const temporary = await createTemporaryFolder()
   try {
-    const systemPromptFile = join(temporary.path, 'system-prompt.txt')
-    await writeFile(systemPromptFile, systemPrompt(describeFiles(sourceFiles, upgrades.flatMap(namesOf))))
+    const project = {
+      folder: projectDir,
+      systemPromptFile: join(temporary.path, 'system-prompt.txt'),
+      state: fingerprint([instructions, ...sourceFiles.flatMap(({ path, lines }) => [path, ...lines])]),
+    }
+    await writeFile(project.systemPromptFile, instructions)
     /** @type {Ask} */
-    const ask = (prompt, otherFolders) => claude.findAffectedCode(prompt, projectDir, systemPromptFile, otherFolders)
+    const ask = (prompt, otherFolders) => claude.findAffectedCode(prompt, project, otherFolders)
 
     printProgress('Claude is reading the release notes…')
     const [briefed] = await Promise.all([

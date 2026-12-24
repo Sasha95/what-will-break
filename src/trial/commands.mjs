@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process'
 import { basename, delimiter, dirname, relative } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
+import { onExit } from '../tools/on-exit.mjs'
 
 /**
  * @typedef {object} CommandResult
@@ -37,7 +38,7 @@ export function runCommand([program, ...args], folder, maxSeconds) {
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     const stop = () => stopGroup(child.pid)
-    process.prependOnceListener('exit', stop) // For Ctrl+C. It has to come before the folder is deleted.
+    const cancelStop = onExit(stop)
     const timer = setTimeout(() => {
       wasStopped = true
       addOutput(`\nStopped by what-will-break, because it did not end in ${Math.round(maxSeconds)} seconds`)
@@ -46,7 +47,7 @@ export function runCommand([program, ...args], folder, maxSeconds) {
 
     const finish = hasPassed => {
       clearTimeout(timer)
-      process.off('exit', stop)
+      cancelStop()
       const seconds = (performance.now() - startedAt) / 1000
       resolve({ hasPassed, wasStopped, output: stripVTControlCharacters(output).trim(), seconds })
     }
