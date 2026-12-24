@@ -19,10 +19,7 @@ import { summaryPrompt } from './prompts.mjs'
  * @property {UnpackedPackages | null} unpacked  the files of both versions, for the releases that nobody described
  */
 
-// Lengths of texts, in characters
-const SHORT_ENOUGH = 6_000
-const MAX_PART = 40_000
-const MAX_TITLE = 200
+const SHORT_ENOUGH = 6_000 // characters
 
 /**
  * @param {Upgrade} upgrade
@@ -33,7 +30,7 @@ const MAX_TITLE = 200
  */
 export async function writeBriefing(upgrade, notes, importLines, claude) {
   const [changes, manifestChanges, unpacked] = await Promise.all([
-    summarize(upgrade, notes.texts, claude),
+    summarize(upgrade, notes.text, claude),
     describeManifestChanges(upgrade.packages),
     unpackWhenNotesAreMissing(upgrade, notes),
   ])
@@ -42,54 +39,14 @@ export async function writeBriefing(upgrade, notes, importLines, claude) {
 
 /**
  * Notes and guides can be a hundred pages long, and most of it is about new features and fixed bugs. A small model
- * picks out what can break something. That costs a cent or two, and the large model has little to read. The small one
- * gets the texts in parts: that is faster, and it overlooks less.
+ * picks out what can break something. That costs a cent or two, and the large model has little to read. It gets the
+ * whole text at once, because several runs with a part each took longer and cost more.
  * @param {Upgrade} upgrade
- * @param {string[]} texts  each starts with a heading that names the version
- * @param {Pick<ClaudeCode, 'shorten'>} claude
- */
-export async function summarize(upgrade, texts, claude) {
-  const everything = texts.join('\n\n')
-  if (everything.length <= SHORT_ENOUGH) return everything
-  const summaries = splitIntoParts(texts).map(part => claude.shorten(summaryPrompt(upgrade, part)))
-  return (await Promise.all(summaries)).join('\n')
-}
-
-/**
- * Puts short texts together and splits long ones.
- * @param {string[]} texts
- */
-function splitIntoParts(texts) {
-  /** @type {string[][]} */
-  const parts = []
-  let room = 0 // in the last part
-  for (const text of texts.flatMap(splitLongText)) {
-    if (text.length >= room) {
-      parts.push([])
-      room = MAX_PART
-    }
-    parts.at(-1).push(text)
-    room -= text.length
-  }
-  return parts.map(part => part.join('\n\n'))
-}
-
-/**
- * Splits a text that is too long for one part, in front of a heading where possible. Every piece begins with the title
- * of the text, because that names the version.
  * @param {string} text
+ * @param {ClaudeCode} claude
  */
-function splitLongText(text) {
-  const title = text.split('\n', 1)[0].slice(0, MAX_TITLE)
-  const pieces = []
-  let rest = text
-  while (rest.length > MAX_PART) {
-    const candidates = [rest.lastIndexOf('\n#', MAX_PART), rest.lastIndexOf('\n', MAX_PART)]
-    const end = candidates.find(position => position > MAX_PART / 2) ?? MAX_PART
-    pieces.push(rest.slice(0, end))
-    rest = `${title} (continued)\n${rest.slice(end)}`
-  }
-  return [...pieces, rest]
+async function summarize(upgrade, text, claude) {
+  return text.length <= SHORT_ENOUGH ? text : claude.shorten(summaryPrompt(upgrade, text))
 }
 
 /**
@@ -102,7 +59,7 @@ async function unpackWhenNotesAreMissing(upgrade, notes) {
   try {
     return await unpackBothVersions(upgrade.packages)
   } catch (error) {
-    if (notes.texts.length > 0) return null // Claude can still check the other releases
+    if (notes.text !== '') return null // Claude can still check the other releases
     const reason = notes.problem ? ` (${notes.problem})` : ''
     throw new Error(`no release notes found${reason}, and ${error.message}`)
   }

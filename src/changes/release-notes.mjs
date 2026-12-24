@@ -21,15 +21,16 @@ import { findMigrationGuides } from './migration-guides.mjs'
 /**
  * What the authors of the packages wrote about an upgrade, ready for Claude.
  * @typedef {object} CollectedNotes
- * @property {string[]} texts  the migration guides and the release notes. Each starts with a heading that names the
- *   version.
+ * @property {string} text  the migration guides and the release notes, each with a heading that names the version. ''
+ *   when there are none.
  * @property {Version[]} versions  the releases that the release notes cover
  * @property {Guide[]} guides
  * @property {Version[]} missing  breaking releases without notes and without a guide
  * @property {string | null} problem  the failed download that made this incomplete: "api.github.com answered HTTP 403"
  */
 
-// Limits in characters. To shorten that much text costs about two cents.
+// Limits in characters. All of it together is about 80,000 tokens. The model that shortens it would cost five times as
+// much for more than 100,000.
 const NOTES_LIMIT = 130_000
 const BREAKING_RELEASES_LIMIT = 100_000 // the part of it that all breaking releases share
 const OTHER_RELEASE_LIMIT = 15_000 // for each of the other releases
@@ -72,7 +73,7 @@ export async function collectReleaseNotes(upgrade) {
   const isComplete = notes.length > 0 && missing.length === 0 && repositoryFiles !== null
   const kept = keepImportantNotes(notes, breaking)
   return {
-    texts: [...textsOfGuides(guides), ...kept.map(note => note.text)],
+    text: [...textsOfGuides(guides), ...kept.map(note => note.text)].join('\n\n'),
     versions: kept.map(note => note.version),
     guides,
     missing,

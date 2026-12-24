@@ -4,7 +4,7 @@ import { READ_ONLY_PROMPT, summaryPrompt, systemPrompt, togetherPrompt, upgrades
 import { createDependency, createUpgrade } from './helpers.mjs'
 
 /** @type {import('../src/changes/release-notes.mjs').CollectedNotes} */
-const NOTES = { texts: ['# 19.0.0\nRemoved render'], versions: [], guides: [], missing: [], problem: null }
+const NOTES = { text: '# 19.0.0\nRemoved render', versions: [], guides: [], missing: [], problem: null }
 
 /** @type {import('../src/check/briefing.mjs').Briefing} */
 const REACT = {

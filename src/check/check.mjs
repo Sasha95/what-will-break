@@ -42,7 +42,7 @@ import { READ_ONLY_PROMPT, systemPrompt, togetherPrompt, upgradesPrompt } from '
  */
 
 const COLLECT_AT_ONCE = 6
-const BRIEFINGS_AT_ONCE = 6
+const BRIEFINGS_AT_ONCE = 8
 const UPGRADES_PER_RUN = 6
 
 /**
@@ -96,9 +96,9 @@ export async function findAffectedCode(results, requirements, projectDir, source
     }
 
     // Each group goes on as soon as its own notes are ready
-    const gate = createGate(BRIEFINGS_AT_ONCE)
+    const briefings = startBriefings(results, claude)
     const checkedGroups = groups.map(async group => {
-      const briefed = await Promise.all(group.map(result => gate(() => addBriefing(result, claude))))
+      const briefed = await Promise.all(group.map(result => briefings.get(result)))
       const checked = await checkGroup(briefed, upgrades, ask)
       checked.forEach(result => printReport(describeResult(result)))
       return checked
@@ -123,6 +123,19 @@ export async function findAffectedCode(results, requirements, projectDir, source
 async function fillCache(claude, project) {
   // When something is wrong with Claude, the next runs will say it
   await claude.findAffectedCode(READ_ONLY_PROMPT, project).catch(() => null)
+}
+
+/**
+ * Writes the briefings, several at the same time. The longest notes come first, because they take the longest.
+ * @param {Result[]} results
+ * @param {ClaudeCode} claude
+ * @returns {Map<Result, Promise<Result>>}
+ */
+function startBriefings(results, claude) {
+  const gate = createGate(BRIEFINGS_AT_ONCE)
+  const lengthOf = ({ notes }) => notes?.text.length ?? 0
+  const longestFirst = results.toSorted((a, b) => lengthOf(b) - lengthOf(a))
+  return new Map(longestFirst.map(result => [result, gate(() => addBriefing(result, claude))]))
 }
 
 /**
