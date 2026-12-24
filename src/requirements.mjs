@@ -57,8 +57,11 @@ export async function findFittingVersions(dependencies) {
 
     const { by, dependency, range } = need
     const accepted = ({ version }) => allows(range, version)
-    const accepting = ({ manifest }) =>
-      allows(neededRanges(by.name, manifest)[dependency.name] ?? '*', dependency.target)
+    const accepting = ({ version, manifest }) => {
+      const neededThen = neededRanges(by.name, manifest)[dependency.name]
+      // Some authors name what they need only after others had problems with it. That was not different before.
+      return neededThen ? allows(neededThen, dependency.target) : version[0] !== by.target[0]
+    }
     const older = (await withOlderVersion(dependency, accepted)) ?? (await withOlderVersion(by, accepting))
     if (older) fitting = fitting.map(other => (other.name === older.name ? older : other))
     else unsolvable.add(`${by.name} ${dependency.name}`)
@@ -94,12 +97,15 @@ async function withOlderVersion(dependency, isSuitable) {
 function listHeldBack(latest, fitting) {
   const isHeldBack = dependency => !latest.includes(dependency)
   return latest.flatMap((dependency, index) => {
-    if (dependency === fitting[index]) return []
-    const reasons = findUnmetNeeds(fitting.with(index, dependency)).filter(
-      // When react-dom stays old because react does, then react-dom is not the reason for react
-      need => need.by === dependency || (need.dependency === dependency && !isHeldBack(need.by)),
-    )
-    return { dependency: fitting[index], latest: dependency.target, reasons }
+    const chosen = fitting[index]
+    if (chosen === dependency) return []
+    const reasons = findUnmetNeeds(fitting.with(index, dependency)).filter(need => {
+      if (need.by === dependency) return true
+      // When react-dom stays old because react does, then react-dom is not the reason for react. And a package that
+      // does not accept the older version either is no reason for it.
+      return need.dependency === dependency && !isHeldBack(need.by) && allows(need.range, chosen.target)
+    })
+    return { dependency: chosen, latest: dependency.target, reasons }
   })
 }
 

@@ -77,6 +77,23 @@ test('holds back what needs a newer version than the others allow', async t => {
   })
 })
 
+test('does not believe that an older version needs less, only because nobody wrote it down', async t => {
+  const eslint = createDependency('eslint', '8.57.0', '9.39.5')
+  const rules = createDependency('@eslint/js', '8.57.0', '10.0.1', { peerDependencies: { eslint: '^10.0.0' } })
+  mockDownloads(t, {
+    [addressOf('@eslint%2Fjs')]: publishedWith({ '9.39.5': {}, '10.0.0': {}, '10.0.1': { eslint: '^10.0.0' } }),
+  })
+  assert.deepEqual((await fit([eslint, rules])).versions, ['eslint 9.39.5', '@eslint/js 9.39.5'])
+})
+
+test('does not name a package that accepts neither the latest version nor the chosen one', async t => {
+  const abandoned = createDependency('abandoned', '1.0.0', '1.0.0', { peerDependencies: { typescript: '^3' } })
+  mockDownloads(t, { [addressOf('typescript')]: published('5.4.5', '6.0.3', '7.1.2') })
+  assert.deepEqual((await fit([typescript, abandoned, parser])).reasons, [
+    'typescript not 7.1.2: parser needs typescript >=4.8.4 <6.1.0',
+  ])
+})
+
 test('takes no version that is older than the one of today', async t => {
   const upToDate = createDependency('typescript', '7.1.2', '7.1.2')
   mockDownloads(t, {
