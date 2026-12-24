@@ -6,7 +6,7 @@
 import { execFile } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { relative, resolve } from 'node:path'
-import { readTextInside } from './files.mjs'
+import { readTextInside, SECRET_FILES } from './files.mjs'
 import { findAnswer, fingerprint, keepAnswer } from './memory.mjs'
 import { onExit } from './on-exit.mjs'
 
@@ -83,6 +83,7 @@ const ALWAYS = [
   ['--safe-mode'], // no hooks, plugins, skills or CLAUDE.md
   ['--setting-sources', 'user'], // the user's settings can hold the login; a project's settings could run a command
   ['--strict-mcp-config'], // no MCP servers
+  ['--disallowedTools', SECRET_FILES.map(beginning => `Read(**/${beginning}*)`).join(',')], // also when it searches
   ['--no-session-persistence'], // keep these runs out of the user's list of sessions
   ['--effort', 'medium'], // a higher one that the user has set for other work could cost several times as much
 ].flat()

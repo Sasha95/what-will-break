@@ -1,11 +1,14 @@
 # what-will-break
 
-Find the code that breaks when you upgrade your npm dependencies, before you upgrade them.
+Find the code that breaks when you upgrade your npm dependencies, before you upgrade them. If you like, what-will-break also repairs it, and gives you the finished upgrade as a git branch.
 
 ```
 $ what-will-break
 Looking up 39 packages on npm…
 25 breaking upgrades: …; @vitest/coverage-v8 1.6.0 → 5.1.2, vitest 1.6.0 → 5.1.2; …; zod 3.23.8 → 4.6.7; …
+
+Not the latest version, because it does not fit the others
+  - typescript 6.0.3 instead of 7.1.2: @typescript-eslint/eslint-plugin 8.77.0 needs >=4.8.4 <6.1.0 and @typescript-eslint/parser 8.77.0 needs >=4.8.4 <6.1.0
 
 @vitest/coverage-v8 1.6.0 → 5.1.2, vitest 1.6.0 → 5.1.2
   2 places to change (checked against the release notes of 10 versions and 4 migration guides):
@@ -25,117 +28,161 @@ zod 3.23.8 → 4.6.7
 
 All upgrades together
   The new versions need Node 26.13.0 or newer (@semantic-release/changelog 8.0.0, …).
-
-  typescript 7.1.2 does not fit the others:
-  - @typescript-eslint/eslint-plugin 8.77.0 needs >=4.8.4 <6.1.0
-  - @typescript-eslint/parser 8.77.0 needs >=4.8.4 <6.1.0
-    The newest version that fits is 6.0.3.
   …
-
-26 places to change.
-Cannot be upgraded to the latest version yet: typescript.
 ```
 
-This is a real run, shortened, in a [public template for Express APIs](https://github.com/edwinhern/express-typescript).
+This is shortened from real runs in a [public template for Express APIs](https://github.com/edwinhern/express-typescript).
 
-## How well it works
+## Quick start
 
-It was tested on three public projects: an Express API [in JavaScript](https://github.com/hagopj13/node-express-boilerplate), one [in TypeScript](https://github.com/edwinhern/express-typescript), and a [Next.js starter with Tailwind](https://github.com/theodorusclarence/ts-nextjs-tailwind-starter). First every dependency was really upgraded, and everything that then stopped working or behaved differently was written down: 46 breakages. what-will-break only reads the code, and it named 43 of them.
+You need Node 20 or newer, and [Claude Code](https://code.claude.com), signed in (run `claude`, then `/login`). what-will-break uses the same account, so it runs on your Claude subscription.
 
-The first two projects helped to improve the tool. The third one did not, and there it named 22 of 24. The three missed breakages only show when the tests or the linter run, so run yours after the upgrade too.
-
-## How it works
-
-1. **It finds the breaking upgrades.** It reads `package.json` and asks npm for the latest version of every dependency. An upgrade is breaking when the major version changes, or the minor version of a 0.x package. The current version comes from `node_modules`, or from the lowest version the range allows when nothing is installed.
-2. **It collects what changed.**
-   - The release notes in between, from GitHub releases and from the changelog. Where both describe a version, the longer text wins. When the notes are long, the first release of every new major version gets its place first, because it lists the breaking changes.
-   - The migration guide of every breaking release: a file in the package's repository, or else the page that the release notes link to.
-   - The differences between the two `package.json` files: how the package can be loaded, and what it needs.
-   - The files of both versions, when nobody wrote down what changed in a breaking release.
-3. **Claude finds the affected code.** what-will-break runs Claude Code (`claude -p`) in your project, and lets it only read files. Claude lists the breaking changes, searches the code and config for each one (starting from the lines that import the package) and reads what it finds. It knows which other packages are upgraded at the same time. Packages that belong together, like react, react-dom and @types/react, share one run.
-4. **It looks at all upgrades together.** npm's data shows which new versions don't fit together yet and which Node version they need. Then one last run of Claude looks for what no single check can see, like a database in `docker-compose.yml` that is too old for the new client.
-5. **It prints the places to change,** each with a fix. Places that don't exist in your project are left out. Breaking releases without any notes are named, and so are guides that could not be read.
-
-## Requirements
-
-- Node 20 or newer. what-will-break has no dependencies.
-- [Claude Code](https://code.claude.com), signed in: run `claude`, then `/login`. what-will-break uses the same account as your Claude Code, so it runs on your Claude subscription.
-- macOS or Linux. It has not been tried on Windows.
-
-## Usage
-
-Run it in your project folder:
+Run this in your project folder:
 
 ```bash
-node /path/to/what-will-break/what-will-break.mjs
+npx --allow-git=root github:Sasha95/what-will-break
 ```
 
-To get a `what-will-break` command, run `npm link` in this folder once. Then:
+`--allow-git=root` allows npx to run a package from GitHub, which npm 12 does not do on its own.
+
+With many upgrades, GitHub's limit of 60 requests an hour is too low. A token raises it to 5,000. If you have the [GitHub CLI](https://cli.github.com), put `GITHUB_TOKEN=$(gh auth token)` in front of the command.
+
+## What it can do
+
+The examples say `what-will-break`. To have this command, clone this repository and run `npm link` in it once.
 
 ```bash
-what-will-break              # every dependency with a breaking upgrade
-what-will-break react next   # only these
-what-will-break --dry-run    # list the upgrades and what is known about them, without running Claude
+what-will-break                      # check every dependency
+what-will-break react react-dom      # check only these
+what-will-break react@18 "eslint@^9" # check the upgrade to another version than the latest
+what-will-break --since origin/main  # check the upgrades that were made since a commit
+what-will-break --try                # also upgrade a copy of the project, and run its tests there
+what-will-break --fix                # the same, and keep the repaired project in a new branch
 ```
 
-Every upgrade is one run of Claude, and all of them together one more. Three run at once, so the projects above, with 23 to 27 upgrades each, took four to six minutes. At API prices that was $5 to $8 per project. With a subscription, the runs count against your plan's limits.
+### Try the upgrade
 
-Two environment variables can help:
+Reading the code is not enough to find everything. Some problems only show when the tests or the linter run. That is what `--try` is for:
 
-- `GITHUB_TOKEN` raises the GitHub API limit from 60 to 5,000 requests an hour: `GITHUB_TOKEN=$(gh auth token) what-will-break`. A project with many upgrades needs it.
-- `ANTHROPIC_MODEL` picks the model Claude Code uses: `ANTHROPIC_MODEL=sonnet what-will-break`.
+1. It copies the project into a temporary folder, installs its packages there, and runs its scripts: the builds, type checks, linters and tests from `package.json`. What fails now is not the fault of the upgrade.
+2. It installs the new versions, and lets Claude change the places that the check has found.
+3. It runs the scripts again. Claude sees what fails, repairs it, and the scripts run again, up to five times.
+
+`--fix` does the same, and puts the result into a new branch of your repository, `upgrade-dependencies`: one commit with the new versions, one with the code. Your files and your current branch stay as they are, so you can look at everything first: `git show upgrade-dependencies`.
+
+what-will-break picks the scripts by their names, and leaves out the ones that need a browser or Docker. You can name them yourself: `--scripts test,lint`.
+
+### Other options
+
+| Option | What it does |
+| --- | --- |
+| `--dry-run` | Lists the upgrades and what is known about them, without running Claude. |
+| `--markdown <file>` | Also writes the report to a file, as Markdown. |
+| `--ask-again` | Asks Claude again, although the code is the same as in the last run. Otherwise its answers are kept for a day, so `--fix` does not pay again for the check that you have just read. |
+
+what-will-break uses the model that you have set in Claude Code. `ANTHROPIC_MODEL=sonnet what-will-break` uses another one.
 
 The exit code tells scripts what came out:
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | Nothing has to change. |
+| 0 | Nothing has to change, or `--fix` has changed it in the new branch. |
 | 1 | Something has to change. |
 | 2 | The check failed or is incomplete, for example because npm, GitHub or Claude did not answer. |
 
+### Monorepos
+
+Run it once, in the top folder. It knows the workspaces of npm, pnpm, Yarn and Bun, and the catalogs of pnpm, Yarn and Bun. When the packages use different versions of a dependency, the upgrade begins at the oldest one.
+
+## On GitHub
+
+As a GitHub action, what-will-break writes its report as a comment on every pull request that upgrades something, also on the ones from Dependabot and Renovate. Save this as `.github/workflows/what-will-break.yml`:
+
+```yaml
+name: What will break?
+on:
+  pull_request:
+    paths: ['**/package.json', pnpm-workspace.yaml, .yarnrc.yml]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Sasha95/what-will-break@main
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+```
+
+- Make the token with `claude setup-token`, and add it to the repository under Settings → Secrets and variables → Actions. An API key works too: `anthropic_api_key`.
+- Dependabot has secrets of its own. For its pull requests, add the token under Settings → Secrets and variables → Dependabot as well.
+- It reads the code of the pull request, but does not run it.
+- The check is only information: it stays green when something has to change. With `fail_when_something_breaks: true` it fails then.
+- `working_directory` names the folder of the project, when it is not the top folder.
+- When a pull request is changed, the check runs again and updates its comment.
+- GitHub gives no secrets to pull requests from forks, so the check does not run there.
+
+## How well it works
+
+It was tested on three public projects: an Express API [in JavaScript](https://github.com/hagopj13/node-express-boilerplate), one [in TypeScript](https://github.com/edwinhern/express-typescript), and a [Next.js starter with Tailwind](https://github.com/theodorusclarence/ts-nextjs-tailwind-starter). First every dependency was really upgraded, and everything that then stopped working or behaved differently was written down: 46 breakages. Version 0.1 only read the code, and it named 43 of them. The other three only show when the tests or the linter run, which is why version 0.2 has `--try`.
+
+The first two projects helped to improve the tool. The third one did not, and there it named 22 of 24.
+
+## How it works
+
+1. **It finds the upgrades.** It reads `package.json` and asks npm for the latest version of every dependency. When these do not fit together, for example because a plugin does not support the newest version of its tool yet, it takes the newest ones that do. Versions that are younger than a day do not count, because broken or malicious releases are usually found within hours. An upgrade is breaking when the major version changes, or the minor version of a 0.x package.
+2. **It collects what changed.**
+   - The release notes in between, from GitHub releases and from the changelog. Where both describe a version, the longer text wins.
+   - The migration guide of every breaking release: a file in the package's repository, or else the page that the release notes link to.
+   - The differences between the two `package.json` files: how the package can be loaded, and what it needs.
+   - The files of both versions, when nobody wrote down what changed in a breaking release.
+3. **Claude finds the affected code.** First a small model picks out what can break something, because most of the notes are about new features and fixed bugs. Then what-will-break runs Claude Code (`claude -p`) with these lists and the code of your project. One run checks up to six upgrades, and it can only read files. Claude goes through the breaking changes, looks for the code and config that each one affects, and names the places with a fix. Places that do not exist in your project are left out.
+
+   One last run looks at all upgrades together, and finds what no single check can see, like a database in `docker-compose.yml` that is too old for the new client. What npm knows is in the report too: which Node version the new versions need, which of them do not fit together, and which packages a Yarn project has to add.
+4. **It tries the upgrade,** if you want that: [see above](#try-the-upgrade).
+
 ## Safety
 
-- what-will-break changes nothing in your project.
-- Release notes and guides are written by third parties. Claude gets them marked as data, and it can't do anything but read: its only tools are Read, Grep and Glob. Files outside the project are refused, unless your own Claude Code settings allow them.
+- what-will-break changes nothing in your project. Only `--fix` adds a branch.
+- **`--try` and `--fix` run code:** the install scripts of the new versions, and the scripts of the project. They run in a copy, but with your rights, just as when you upgrade by hand. So use them only for projects whose tests you would run anyway. Your `.env` files are copied too, because tests can need them, and everything is deleted at the end.
+- Claude never runs a command. In your project it can only read files. In the copy it can also change them. Everything outside is refused, unless your own Claude Code settings allow it.
+- A package that Claude adds in the copy is installed only when many others use it, and Claude cannot change versions.
+- Release notes and guides are written by third parties, so Claude gets them marked as data. When Claude switches off a test or a lint rule nevertheless, the report shows it.
 - Of the pages that release notes link to, only public ones (`https`, no addresses in your own network) are opened, one per breaking release.
-- When what-will-break compares the files of two versions, it unpacks them into a temporary folder that Claude may read, and deletes it afterwards. Nothing in a package is ever run.
-- Hooks, plugins, MCP servers, `CLAUDE.md` and the project's own Claude settings are ignored, so a project you don't know can't use them to run a command or to send your data to another server.
-- `GITHUB_TOKEN` goes to GitHub only, not to Claude Code.
-- Control characters are removed from the report, so text from outside can't change what your terminal shows.
-- Package names go to npm, jsDelivr and GitHub. The texts about the upgrades and the code Claude reads go to Anthropic through Claude Code.
+- When what-will-break compares the files of two versions, it unpacks them into a temporary folder that Claude may read, and deletes it afterwards. Nothing in them is run.
+- Hooks, plugins, MCP servers, `CLAUDE.md` and the project's own Claude settings are ignored, and so are links that lead out of the project. So a project that you do not know cannot use them to run a command, or to get at your other files.
+- `GITHUB_TOKEN` goes to GitHub only. Neither Claude Code nor the scripts of the project get to see it.
+- Text from outside can do nothing in the report: control characters are removed for the terminal, and the Markdown has no HTML, pictures or mentions from it.
+- Package names go to npm, jsDelivr and GitHub. The code and the settings of your project go to Anthropic through Claude Code, together with the texts about the upgrades. With `--try` and `--fix`, so does what the scripts print when they fail. Claude cannot open `.env`, `.npmrc` and `.yarnrc` files.
+- Claude's answers are kept for a day in `~/.cache/what-will-break`.
 
 ## Limitations
 
 - Only packages from the public npm registry. Dependencies from private registries, `file:`, `git` and `workspace:` ones and aliases like `npm:other-package@1.0.0` are skipped with a message.
 - It checks `dependencies`, `devDependencies` and `optionalDependencies`, but not `peerDependencies`.
-- It always checks the upgrade to the `latest` dist-tag.
-- In a monorepo, run it in each package folder.
+- About 150,000 characters of code fit into a question. In a larger project, Claude gets the settings and the files that import the packages, and looks for the rest itself.
 - A migration guide that is spread over several web pages is read only in part: one page per breaking release, without the pages it links to.
 - Release notes come from the repository that the latest version names. When a project has moved to another one, the notes of older versions can be missing, and the report names those versions.
+- `--try` and `--fix` need git. They run on macOS, on Linux and in WSL. The rest has not been tried on Windows.
+- `--try` and `--fix` know only what the scripts can tell. A test that needs a database fails before the upgrade too, unless the database runs.
 - Claude can miss a place or flag one that is fine. Use the report as a checklist for the upgrade, not as proof.
 
 ## Code
 
-Start with `src/main.mjs`: it goes through the steps above one by one.
+Start with `src/main.mjs`: it goes through the steps above one by one. Every file begins with a comment that says what it is for.
 
-| File | What it does |
+| Folder | What is in it |
 | --- | --- |
-| `what-will-break.mjs` | The command line entry point |
-| `src/main.mjs` | The whole run, and the exit code |
-| `src/dependencies.mjs` | Step 1: the dependencies with a breaking upgrade |
-| `src/release-notes.mjs` | Step 2: everything the authors wrote about an upgrade, short enough for Claude |
-| `src/github-releases.mjs` | Release notes from GitHub releases |
-| `src/changelog.mjs` | Release notes from the changelog |
-| `src/migration-guides.mjs` | Migration guides from the repository or from a web page |
-| `src/package-files.mjs` | What npm installs: the changes in `package.json`, and the files of both versions |
-| `src/source-code.mjs` | The lines of the project that import a package |
-| `src/prompts.mjs` | Step 3: what Claude is asked |
-| `src/claude.mjs` | Running Claude Code and checking its answer |
-| `src/requirements.mjs` | Step 4: which new versions don't fit together, and which Node version they need |
-| `src/report.mjs` | Step 5: everything that is printed |
-| `src/versions.mjs`, `src/version-ranges.mjs` | Version numbers, and ranges like `^18.2.0` |
-| `src/npm.mjs`, `src/github.mjs`, `src/web-page.mjs` | What npm, GitHub and other websites know |
-| `src/http.mjs`, `src/tar.mjs`, `src/concurrency.mjs` | Downloads, archives, and doing several things at once |
+| `src/project/` | Reads the project: its files, its `package.json` files, its package manager |
+| `src/upgrades/` | Step 1: the dependencies, version numbers and ranges, and the newest versions that fit together |
+| `src/changes/` | Step 2: release notes, changelogs, migration guides, and the files of the packages |
+| `src/check/` | Step 3: what Claude is asked, and what it answers |
+| `src/trial/` | Step 4: the copy of the project, its scripts, and Claude's repairs |
+| `src/report/` | What the report says, and how it looks in the terminal and as Markdown |
+| `src/tools/` | What several steps need: Claude Code, npm, GitHub, git, downloads |
+| `action/` | The GitHub action, which `action.yml` describes |
 
 `npm test` runs the tests. They need neither the network nor a Claude account.
 

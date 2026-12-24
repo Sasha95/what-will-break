@@ -36,7 +36,7 @@ test('lets Claude read more folders when it has to compare files', async t => {
   assert.deepEqual(args.slice(-3), ['--add-dir', '/tmp/one', '/tmp/two'])
 })
 
-test('runs Claude read-only, without the settings of the project and without the GitHub token', async t => {
+test('runs Claude read-only, and keeps the settings of the project, tokens and passwords from it', async t => {
   setVariable(t, 'CLAUDECODE', '1')
   setVariable(t, 'GITHUB_TOKEN', 'a-token')
   const readCalls = await installFakeClaude(t, { stdout: claudeAnswer([]) })
@@ -48,6 +48,7 @@ test('runs Claude read-only, without the settings of the project and without the
   assert.equal(valueOf(args, '--setting-sources'), 'user')
   assert.ok(args.includes('--safe-mode'))
   assert.ok(args.includes('--strict-mcp-config'))
+  assert.equal(valueOf(args, '--disallowedTools'), 'Read(**/.env*),Read(**/.npmrc*),Read(**/.yarnrc*)')
   assert.equal(env.CLAUDECODE, undefined)
   assert.equal(env.GITHUB_TOKEN, undefined)
 })

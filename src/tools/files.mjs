@@ -1,8 +1,16 @@
-// Reads files of a project that the user may not know well. A link in it can lead to any place, for example to the
-// user's private keys. What such a link leads to must not get into a question for Claude, or into the report.
+// Reads files of a project, and keeps secrets out of the questions for Claude and out of the report. The user may not
+// know the project well: a link in it can lead to any place, for example to the user's private keys.
 
 import { readFile, realpath } from 'node:fs/promises'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { basename, isAbsolute, join, relative, sep } from 'node:path'
+
+/** How the names of files begin that can hold passwords and tokens */
+export const SECRET_FILES = ['.env', '.npmrc', '.yarnrc']
+
+/** @param {string} path */
+export function mayHoldSecrets(path) {
+  return SECRET_FILES.some(beginning => basename(path).startsWith(beginning))
+}
 
 /**
  * The text of a file in a folder. Null when it does not exist, or when it is a link that leads out of the folder.

@@ -30,7 +30,7 @@ test('takes a package name literally, and looks only in code', () => {
   assert.deepEqual(findImportLines(files, ['socket.io']), ["a.js:1: import 'socket.io'"])
 })
 
-test('reads code and settings, but nothing generated and nothing that may hold a token', async t => {
+test('reads code and settings, but nothing generated and nothing that may hold a secret', async t => {
   const folder = await createFolder(t, {
     'src/App.tsx': 'line 1\nline 2',
     'src/Page.vue': '',
@@ -47,7 +47,7 @@ test('reads code and settings, but nothing generated and nothing that may hold a
   const files = await readSourceFiles({
     ...currentFiles(folder),
     // Hidden files are only listed in a git repository
-    list: async () => [...(await currentFiles(folder).list()), '.eslintrc', '.env', '.npmrc', '.husky/pre-commit'],
+    list: async () => [...(await currentFiles(folder).list()), '.eslintrc', '.envrc', '.npmrc', '.husky/pre-commit'],
     read: async path => (path === 'src/App.tsx' ? 'line 1\nline 2' : ''),
   })
   assert.deepEqual(files.map(({ path }) => path).sort(), [

@@ -2,6 +2,7 @@
 // to Claude.
 
 import { mapWithLimit } from '../tools/concurrency.mjs'
+import { mayHoldSecrets } from '../tools/files.mjs'
 
 /** @typedef {import('./project-files.mjs').ProjectFiles} ProjectFiles */
 
@@ -9,7 +10,6 @@ const CODE = /\.([cm]?[jt]sx?|vue|svelte|astro)$/
 const OTHER_TEXT = /\.(css|scss|less|html|json5?|ya?ml|toml|sh|prisma|graphql)$/
 const WITHOUT_EXTENSION = /(^|\/)(\.\w+(rc|ignore|version)|\.husky\/[\w-]+|Dockerfile[\w.-]*)$/
 const GENERATED = /(^|\/)(package-lock|npm-shrinkwrap|pnpm-lock)\.|\.min\./
-const MAY_HOLD_TOKENS = /(^|\/)\.(npm|yarn)rc/
 const MAX_FILE_LENGTH = 1_000_000 // characters; a longer file is almost certainly generated
 const FILES_AT_ONCE = 32
 
@@ -41,7 +41,7 @@ export function isCode(path) {
 /** @param {string} path */
 function isSourceFile(path) {
   const isText = isCode(path) || OTHER_TEXT.test(path) || WITHOUT_EXTENSION.test(path)
-  return isText && !GENERATED.test(path) && !MAY_HOLD_TOKENS.test(path)
+  return isText && !GENERATED.test(path) && !mayHoldSecrets(path)
 }
 
 // ---- Lines that import a package ----
