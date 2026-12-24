@@ -13,8 +13,8 @@ import { createDependency, createFolder, createRepository, installFakeNpm, mockD
 const git = (folder, ...args) => execFileSync('git', args, { cwd: folder, encoding: 'utf8' }).trim()
 const SEARCH = 'https://registry.npmjs.org/-/v1/search?size=20&text='
 
-// A project whose test fails when the code uses something that the installed version of react does not have. This is the
-// test script: it knows what react 19 has removed.
+// A project whose test fails when the code uses something that the installed version of react does not have. This is
+// the test script: it knows what react 19 has removed.
 const TEST_SCRIPT = `
 const { readFileSync } = require('node:fs')
 const { dependencies } = JSON.parse(readFileSync('package.json', 'utf8'))

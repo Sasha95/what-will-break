@@ -15,7 +15,7 @@ const EXIT_SOMETHING_TO_CHANGE = 1
  * @typedef {object} PullRequest
  * @property {number} number
  * @property {{ sha: string }} base  the commit that it wants to change
- * @property {{ sha: string, repo: { fork: boolean } | null }} head  its last commit; there is no repo when it was deleted
+ * @property {{ sha: string, repo: { fork: boolean } | null }} head  its last commit; repo is null when it was deleted
  */
 
 /**
@@ -35,7 +35,7 @@ async function checkPullRequest(projectDir) {
   const reportFile = join(temporary.path, 'report.md')
   const exitCode = await main(['--since', pullRequest.base.sha, '--markdown', reportFile], projectDir)
 
-  const report = await readFile(reportFile, 'utf8').catch(() => null) // There is none when the check could not even start
+  const report = await readFile(reportFile, 'utf8').catch(() => null) // null when the check could not even start
   if (report !== null) {
     await appendFile(process.env.GITHUB_STEP_SUMMARY, report)
     const folder = (await git(projectDir, 'rev-parse', '--show-prefix')).trim()

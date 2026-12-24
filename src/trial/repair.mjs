@@ -19,8 +19,8 @@ import { runScriptsAgain } from './scripts.mjs'
 const MAX_REPAIRS = 5
 
 /**
- * First Claude changes the places that the check has found. Then the scripts run, and Claude sees the output of the ones
- * with new problems. This goes on until there are none, or until Claude does not know what else to change.
+ * First Claude changes the places that the check has found. Then the scripts run, and Claude sees the output of the
+ * ones with new problems. This goes on until there are none, or until Claude does not know what else to change.
  * @param {Trial} trial
  * @param {{ places: Place[], remarks: Remark[] }} known  what the check has found
  * @param {ClaudeCode} claude

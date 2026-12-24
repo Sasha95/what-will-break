@@ -3,6 +3,7 @@
 import { describeManifestChanges, unpackBothVersions } from '../changes/package-files.mjs'
 import { summaryPrompt } from './prompts.mjs'
 
+/** @typedef {import('../changes/package-files.mjs').UnpackedPackages} UnpackedPackages */
 /** @typedef {import('../changes/release-notes.mjs').CollectedNotes} CollectedNotes */
 /** @typedef {import('../tools/claude.mjs').ClaudeCode} ClaudeCode */
 /** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
@@ -15,8 +16,7 @@ import { summaryPrompt } from './prompts.mjs'
  * @property {string} changes  what the notes say, in short; '' when there are none
  * @property {string} manifestChanges  the differences between the package.json files of both versions
  * @property {string[]} importLines  the lines of the project that import the packages
- * @property {import('../changes/package-files.mjs').UnpackedPackages | null} unpacked  the files of both versions, for the
- *   releases that nobody described
+ * @property {UnpackedPackages | null} unpacked  the files of both versions, for the releases that nobody described
  */
 
 const SHORT_ENOUGH = 6_000 // characters

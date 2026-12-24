@@ -1,5 +1,5 @@
-// Step 4: tries the upgrade in a copy of the project. The new versions are installed there, Claude changes the code, and
-// the scripts of the project run before and after.
+// Step 4: tries the upgrade in a copy of the project. The new versions are installed there, Claude changes the code,
+// and the scripts of the project run before and after.
 
 import { count } from '../report/report.mjs'
 import { printProgress, printScript } from '../report/terminal.mjs'
@@ -32,7 +32,7 @@ import { findSilencedChecks } from './silenced-checks.mjs'
  * @property {ProjectPackage[]} packages
  * @property {Dependency[]} upgraded  the dependencies that get a new version
  * @property {ScriptResult[]} before  how the scripts ended before the upgrade
- * @property {boolean} ignoresPeers  whether npm installs the project only with --legacy-peer-deps, even before the upgrade
+ * @property {boolean} ignoresPeers  whether npm needs --legacy-peer-deps even before the upgrade
  * @property {boolean} keepsResult  whether the result becomes a new branch of the project
  */
 
@@ -50,7 +50,7 @@ import { findSilencedChecks } from './silenced-checks.mjs'
 
 const BRANCH_NAME = 'upgrade-dependencies'
 const ABOUT_PEERS =
-  'npm installs the new versions only with --legacy-peer-deps, because some packages do not accept the versions of others.'
+  'npm installs the new versions only with --legacy-peer-deps, because some packages do not accept others.'
 const MAX_OUTPUT_IN_ERROR = 3_000 // characters
 
 /**

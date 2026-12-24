@@ -3,8 +3,8 @@
 //   1. upgrades/  finds the dependencies, and the newest versions of them that fit together
 //   2. changes/   collects what changed in these versions: release notes and migration guides
 //   3. check/     lets Claude find the code that the upgrades affect
-//   4. trial/     for --try and --fix: makes the upgrade in a copy of the project, and lets Claude change the code there
-//                 until the scripts of the project pass again
+//   4. trial/     for --try and --fix: makes the upgrade in a copy of the project, and lets Claude change the code
+//                 there until the scripts of the project pass again
 //
 // project/ reads the files of the project, report/ shows what came out, and tools/ has what several steps need.
 

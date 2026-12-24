@@ -153,8 +153,8 @@ export function acceptedState({ topFolder }) {
 }
 
 /**
- * Keeps new files out of the upgrade when nobody has accepted them. After the scripts have run, these are their reports,
- * caches and other results.
+ * Keeps new files out of the upgrade when nobody has accepted them. After the scripts have run, these are their
+ * reports, caches and other results.
  * @param {ProjectCopy} copy
  */
 export async function ignoreNewFiles({ topFolder }) {

@@ -2,6 +2,8 @@
 
 import { formatVersion } from '../upgrades/versions.mjs'
 
+/** @typedef {import('../changes/package-files.mjs').UnpackedPackages} UnpackedPackages */
+/** @typedef {import('../changes/release-notes.mjs').CollectedNotes} CollectedNotes */
 /** @typedef {import('../tools/claude.mjs').Place} Place */
 /** @typedef {import('../upgrades/requirements.mjs').Conflict} Conflict */
 /** @typedef {import('../upgrades/requirements.mjs').NodeRequirement} NodeRequirement */
@@ -41,11 +43,11 @@ export const READ_ONLY_PROMPT = `Read the files of the project above. The questi
  * What is known about an upgrade before Claude looks at the project.
  * @typedef {object} UpgradeFacts
  * @property {Upgrade} upgrade
- * @property {import('../changes/release-notes.mjs').CollectedNotes} notes
+ * @property {CollectedNotes} notes
  * @property {string} changes  what the notes say
  * @property {string} manifestChanges
  * @property {string[]} importLines  the lines of the project that import the packages
- * @property {import('../changes/package-files.mjs').UnpackedPackages | null} unpacked  both versions, when notes are missing
+ * @property {UnpackedPackages | null} unpacked  the files of both versions, when notes are missing
  */
 
 /**

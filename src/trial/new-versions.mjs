@@ -97,7 +97,7 @@ export function updateSettings(text, versions) {
 }
 
 /**
- * The range for a new version, in the style of the old one: "^1.2.3" → "^2.0.0", "~1.2.3" → "~2.0.0", "1.2.3" → "2.0.0".
+ * The range for a new version, in the style of the old one: "^1.2.3" → "^2.0.0", "~1.2.3" → "~2.0.0", "1.2.3" → "2.0.0"
  * @param {string} range
  * @param {string} version
  */

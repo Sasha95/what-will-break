@@ -1,4 +1,4 @@
-// Has Claude switched off a check instead of repairing the code? It is told not to, but people should see it when it did.
+// Has Claude switched off a check instead of repairing the code? It is told not to, but people should see it if it did.
 
 import { isCode } from '../project/source-files.mjs'
 import { diffOf, listChangedFiles } from './project-copy.mjs'

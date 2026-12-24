@@ -49,8 +49,8 @@ export async function installAddedPackages(manager, before) {
 
 /**
  * Takes back what Claude may not do in a package.json: change the version of a package, or add one that hardly anybody
- * uses. A name that Claude has only made up could belong to an attacker. An added package gets the version of today when
- * Claude left it open.
+ * uses. A name that Claude has only made up could belong to an attacker. An added package gets the version of today
+ * when Claude left it open.
  * @param {string} path
  * @param {string} before  the text before Claude changed it
  * @returns {Promise<string[]>} the names of the packages that were taken out again
