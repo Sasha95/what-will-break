@@ -6,6 +6,7 @@ import { formatVersion } from '../upgrades/versions.mjs'
 /** @typedef {import('../changes/release-notes.mjs').CollectedNotes} CollectedNotes */
 /** @typedef {import('../tools/claude.mjs').Place} Place */
 /** @typedef {import('../tools/claude.mjs').Remark} Remark */
+/** @typedef {import('../upgrades/dependencies.mjs').Dependency} Dependency */
 /** @typedef {import('../upgrades/requirements.mjs').Requirements} Requirements */
 /** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
 
@@ -155,13 +156,21 @@ ${listPackages([upgrade])}`,
 }
 
 /**
- * Asks what breaks because everything is upgraded together. The checks of the single upgrades cannot see that.
- * @param {Upgrade[]} upgrades
- * @param {Requirements} requirements
- * @param {string} manifestChanges
- * @param {{ places: Place[], remarks: Remark[] }} known  what the other checks found
+ * What is known about all upgrades before Claude looks at them together.
+ * @typedef {object} TogetherFacts
+ * @property {Upgrade[]} upgrades  the breaking ones
+ * @property {Dependency[]} smallUpgrades  the others
+ * @property {Requirements} requirements
+ * @property {string} manifestChanges  of all of them
+ * @property {{ places: Place[], remarks: Remark[] }} known  what the other checks found
  */
-export function togetherPrompt(upgrades, { node, missingPeers, conflicts }, manifestChanges, known) {
+
+/**
+ * Asks what breaks because everything is upgraded together. The checks of the single upgrades cannot see that.
+ * @param {TogetherFacts} facts
+ */
+export function togetherPrompt({ upgrades, smallUpgrades, requirements, manifestChanges, known }) {
+  const { node, missingPeers, conflicts } = requirements
   const nodeVersion = node && `- They need Node ${formatVersion(node.version)} or newer.`
   const missingLines = missingPeers.map(
     ({ by, name, range }) => `- ${by.name} ${formatVersion(by.target)} needs ${name} ${range}, which is not in package.json.`,
@@ -180,10 +189,14 @@ ${listPackages(upgrades)}`,
 
     `Each upgrade was already checked on its own, against its release notes. Now look at the project as a whole. Find what breaks because of the combination, and what belongs to no single package, so that nobody looked at it.`,
 
+    smallUpgrades.length > 0 &&
+      `These packages get a new version too, so a place that only names their old one is no problem. By their numbers the new versions break nothing, and nobody has checked them. So look in package_json_changes for something that this project uses and that is gone or different now, like a command:
+${listDependencies(smallUpgrades)}`,
+
     facts.length > 0 && `What npm says about the new versions:\n${facts.join('\n')}`,
 
     `1. Find every place that sets a Node version which is too old: package.json, .nvmrc, Dockerfiles, CI workflows, deployment config. Names like node, latest, current or lts/* stand for the newest release, so they are fine.
-2. Go through the scripts in package.json, the CI workflows, the Dockerfiles and the config of every tool. Follow what each command does after the upgrades: which config file it finds, which plugins, presets, loaders and other packages it loads, and whether the new versions still work with each other in that way. Test runners are a frequent case: packages that became ES modules or that import modules dynamically may need another config or flag. Two packages can also be incompatible although npm does not say so, because authors allow versions of others that do not exist yet, like ">=5". Then say in remarks which version has to stay for now.
+2. Go through the scripts in package.json, the CI workflows, the Dockerfiles and the config of every tool. Follow what each command does after the upgrades: whether it still exists, which config file it finds, which plugins, presets, loaders and other packages it loads, and whether the new versions still work with each other in that way. Test runners are a frequent case: packages that became ES modules or that import modules dynamically may need another config or flag. Two packages can also be incompatible although npm does not say so, because authors allow versions of others that do not exist yet, like ">=5". Then say in remarks which version has to stay for now.
 3. Check what the packages talk to: database servers, Docker images and other services whose version in this project is too old for a new client. The new packages are not installed yet, so you cannot look up what they support. When you are not sure that a new client still supports the version in this project, say so in remarks, with the file and the version.`,
 
     `What is in known_places and known_remarks was already reported: don't repeat it, not even in other words.`,
@@ -199,7 +212,7 @@ function listPackages(upgrades) {
   return listDependencies(upgrades.flatMap(upgrade => upgrade.packages))
 }
 
-/** @param {import('../upgrades/dependencies.mjs').Dependency[]} dependencies */
+/** @param {Dependency[]} dependencies */
 export function listDependencies(dependencies) {
   return dependencies
     .map(({ name, current, target }) => `- ${name} ${formatVersion(current)} → ${formatVersion(target)}`)

@@ -43,6 +43,16 @@ export function findBreakingUpgrades(dependencies) {
   return upgrades
 }
 
+/**
+ * Picks the dependencies that get a new version which should not break anything, as its number says.
+ * @param {Dependency[]} dependencies
+ */
+export function findSmallUpgrades(dependencies) {
+  return dependencies.filter(
+    ({ current, target }) => compareVersions(current, target) !== 0 && !isBreakingUpgrade(current, target),
+  )
+}
+
 /** Whether a package comes from the same repository, with the same version */
 function isReleasedWith(upgrade, { target, repository }) {
   return repository !== null && upgrade.repository === repository && compareVersions(upgrade.to, target) === 0

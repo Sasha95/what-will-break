@@ -297,6 +297,24 @@ All upgrades together
   assert.match(calls[1].prompt, /<known_places>\nsrc\/main\.jsx:3 ReactDOM\.render\n/)
 })
 
+test('tells Claude at the end what changes in the small upgrades', async t => {
+  const readCalls = await installFakeClaude(t, { stdout: claudeAnswer([]) })
+  await run(t, [], {
+    files: { 'package.json': { dependencies: { 'home-made': '^1.0.0', 'react-dom': '^18.2.0', vite: '^7.0.0' } } },
+    downloads: {
+      ...TWO_UPGRADES.downloads,
+      'https://registry.npmjs.org/vite/7.0.0': { version: '7.0.0', bin: { vite: 'vite.js', v: 'vite.js' } },
+      [latestOf('vite')]: { version: '7.2.0', bin: { vite: 'vite.js' } },
+    },
+  })
+  const [, { prompt }] = await readCalls()
+  assert.match(prompt, /nobody has checked them\..*\n- vite 7\.0\.0 → 7\.2\.0\n/)
+  assert.ok(
+    prompt.includes('\nvite 7.0.0 → 7.2.0\n- bin: {"vite":"vite.js","v":"vite.js"} → {"vite":"vite.js"}\n'),
+    prompt,
+  )
+})
+
 test('shows every place under the upgrade that it belongs to, also when Claude did not write the exact name', async t => {
   const places = ['zod', 'something else', 'jest-dom', 'zod 2.0.0', '@testing-library/jest-dom', 'jest'].map(name => ({
     ...FOUND_PLACE,

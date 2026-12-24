@@ -140,7 +140,7 @@ The first two projects helped to improve the tool. The third one did not, and th
    - The files of both versions, when nobody wrote down what changed in a breaking release.
 3. **Claude finds the affected code.** First a small model picks out what can break something, because most of the notes are about new features and fixed bugs. Then what-will-break runs Claude Code (`claude -p`) with these lists and the code of your project. One run checks up to six upgrades, and it can only read files. Claude goes through the breaking changes, looks for the code and config that each one affects, and names the places with a fix. Places that do not exist in your project are left out.
 
-   One last run looks at all upgrades together, and finds what no single check can see, like a database in `docker-compose.yml` that is too old for the new client. What npm knows is in the report too: which Node version the new versions need, which of them do not fit together, and which packages a Yarn project has to add.
+   One last run looks at all upgrades together, and finds what no single check can see: a database in `docker-compose.yml` that is too old for the new client, for example, or a command in your scripts that a small upgrade has removed. What npm knows is in the report too: which Node version the new versions need, which of them do not fit together, and which packages a Yarn project has to add.
 4. **It tries the upgrade,** if you want that: [see above](#try-the-upgrade).
 
 ## Safety

@@ -6,6 +6,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
+import { mapWithLimit } from '../tools/concurrency.mjs'
 import { fetchBytes } from '../tools/http.mjs'
 import { fetchManifest } from '../tools/npm.mjs'
 import { createTemporaryFolder } from '../tools/temporary-folder.mjs'
@@ -19,6 +20,7 @@ import { readTar } from './tar.mjs'
 // The parts of package.json that decide how a package can be loaded and where it works
 const IMPORTANT_FIELDS = ['type', 'main', 'exports', 'types', 'bin', 'engines', 'peerDependencies']
 const MAX_FIELD_LENGTH = 1_500
+const LOOKUPS_AT_ONCE = 8
 
 /**
  * What changed in the package.json files, as a text for Claude. '' when nothing important did.
@@ -26,14 +28,12 @@ const MAX_FIELD_LENGTH = 1_500
  * @returns {Promise<string>}
  */
 export async function describeManifestChanges(packages) {
-  const texts = await Promise.all(
-    packages.map(async ({ name, current, target, manifest }) => {
-      const before = await fetchManifest(name, current).catch(() => null) // The check is possible without it
-      const changes = before ? listManifestChanges(before, manifest) : []
-      if (changes.length === 0) return ''
-      return [`${name} ${formatVersion(current)} → ${formatVersion(target)}`, ...changes].join('\n')
-    }),
-  )
+  const texts = await mapWithLimit(packages, LOOKUPS_AT_ONCE, async ({ name, current, target, manifest }) => {
+    const before = await fetchManifest(name, current).catch(() => null) // The check is possible without it
+    const changes = before ? listManifestChanges(before, manifest) : []
+    if (changes.length === 0) return ''
+    return [`${name} ${formatVersion(current)} → ${formatVersion(target)}`, ...changes].join('\n')
+  })
   return texts.filter(text => text !== '').join('\n\n')
 }
 

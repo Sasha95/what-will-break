@@ -26,7 +26,7 @@ import { prepareTrial, runTrial } from './trial/trial.mjs'
 import { listChangedDependencies, listDependencies, lookUp } from './upgrades/dependencies.mjs'
 import { findFittingVersions } from './upgrades/fitting-versions.mjs'
 import { findRequirements } from './upgrades/requirements.mjs'
-import { findBreakingUpgrades } from './upgrades/upgrades.mjs'
+import { findBreakingUpgrades, findSmallUpgrades } from './upgrades/upgrades.mjs'
 
 /** @typedef {import('./check/check.mjs').Result} Result */
 /** @typedef {import('./check/check.mjs').TogetherResult} TogetherResult */
@@ -96,7 +96,9 @@ async function checkProject(projectDir, options) {
 
     await forgetOldAnswers()
     const claude = new ClaudeCode(options.asksAgain)
-    const { results, together } = await findAffectedCode(noted, requirements, projectDir, sourceFiles, claude)
+    const all = { requirements, smallUpgrades: findSmallUpgrades(dependencies) }
+    const project = { folder: projectDir, sourceFiles }
+    const { results, together } = await findAffectedCode(noted, all, project, claude)
     const trialResult = trial && (await runTrial(trial, results, together, claude))
     const aboutTrial = trialResult ? report.describeTrial(trialResult) : []
     const summary = report.describeSummary(results, together, heldBack, trialResult)
