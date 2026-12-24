@@ -110,6 +110,7 @@ test('knows which script repairs what another one finds', async () => {
     'lint:fix': 'eslint src --fix',
     prettier: 'prettier --check .',
     'prettier:fix': 'prettier --write .',
+    stylelint: 'stylelint --fix .',
     test: 'jest',
   }
   const chosen = await chooseScripts([createPackage(scripts)], [], manager, '/no/such/folder')
@@ -118,6 +119,7 @@ test('knows which script repairs what another one finds', async () => {
     [
       ['lint', 'npm run lint:fix'],
       ['prettier', 'npm run prettier:fix'],
+      ['stylelint', undefined], // It repairs the code itself
       ['test', undefined],
     ],
   )

@@ -162,12 +162,14 @@ function findMatching(pattern, scripts) {
 
 /**
  * The script of a linter or formatter that repairs the code itself: "lint:fix" for "lint", "format" for "format:check".
+ * Many a "lint" does it already, and then running it again would not help.
  * @param {string} name
  * @param {Commands} scripts
  */
 function findFixer(name, scripts) {
   const [tool] = name.match(HAS_FIXER) ?? []
-  return Object.keys(scripts).find(other => other.match(HAS_FIXER)?.[0] === tool && tool && FIXES.test(scripts[other]))
+  if (!tool || FIXES.test(scripts[name])) return undefined
+  return Object.keys(scripts).find(other => other.match(HAS_FIXER)?.[0] === tool && FIXES.test(scripts[other]))
 }
 
 /**
