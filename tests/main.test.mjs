@@ -31,7 +31,7 @@ const IN_REPOSITORY = 'https://raw.githubusercontent.com/react/react/HEAD'
 
 /** A project with one breaking upgrade (react and react-dom) and one package that is up to date (vite) */
 const PROJECT = {
-  'package.json': { dependencies: { react: '^18.2.0', 'react-dom': '^18.2.0', vite: '^7.0.0' } },
+  'package.json': { dependencies: { react: '^18.2.0', 'react-dom': '^18.2.0', vite: '^7.2.0' } },
   'src/main.jsx': "import ReactDOM from 'react-dom'\n\nReactDOM.render(<App />, root)",
 }
 const DOWNLOADS = {
@@ -55,6 +55,9 @@ const FOUND_PLACE = {
   change: 'ReactDOM.render was removed in React 19.',
   fix: "import { createRoot } from 'react-dom/client'\ncreateRoot(root).render(<App />)",
 }
+
+/** A project that can get a new version of vite, but not a breaking one */
+const SMALL_UPGRADE = { ...PROJECT, 'package.json': { dependencies: { 'react-dom': '^18.2.0', vite: '^7.0.0' } } }
 
 /** A second package with a breaking upgrade, without a repository, so nobody can know what changed */
 const HOME_MADE = {
@@ -154,7 +157,7 @@ test('exits with 0 when the upgrade changes nothing for the project', async t =>
 })
 
 test('exits with 0 when there is no breaking upgrade', async t => {
-  const { exitCode, stdout } = await run(t, ['vite'])
+  const { exitCode, stdout } = await run(t, ['vite'], { files: SMALL_UPGRADE })
   assert.equal(
     stdout,
     'vite 7.0.0 → 7.2.0: not a breaking upgrade\nNo breaking upgrades (1 of 1 package compared with npm).\n',
@@ -308,9 +311,9 @@ All upgrades together
 test('tells Claude at the end what changes in the small upgrades', async t => {
   const readCalls = await installFakeClaude(t, { stdout: claudeAnswer([]) })
   await run(t, [], {
-    files: { 'package.json': { dependencies: { 'home-made': '^1.0.0', 'react-dom': '^18.2.0', vite: '^7.0.0' } } },
+    files: SMALL_UPGRADE,
     downloads: {
-      ...TWO_UPGRADES.downloads,
+      ...DOWNLOADS,
       'https://registry.npmjs.org/vite/7.0.0': { version: '7.0.0', bin: { vite: 'vite.js', v: 'vite.js' } },
       [latestOf('vite')]: { version: '7.2.0', bin: { vite: 'vite.js' } },
     },
@@ -440,15 +443,15 @@ All upgrades together
 
 test('says when the version that the user wants does not fit the others', async t => {
   await installFakeClaude(t, { stdout: claudeAnswer([]) })
-  const downloads = { ...DOWNLOADS, 'https://registry.npmjs.org/vite/7.0.0': { ...REACT_18_ONLY, version: '7.0.0' } }
+  const downloads = { ...DOWNLOADS, 'https://registry.npmjs.org/vite/7.2.0': REACT_18_ONLY }
   const { exitCode, stdout } = await run(t, ['react@latest', 'react-dom'], { downloads })
   assert.ok(
     stdout.endsWith(`
 All upgrades together
-  The new versions need Node 20.19.0 or newer (vite 7.0.0).
+  The new versions need Node 20.19.0 or newer (vite 7.2.0).
 
   react 19.1.0 does not fit the others (the newest version that fits is 18.2.0):
-  - vite 7.0.0 needs ^18.0.0
+  - vite 7.2.0 needs ^18.0.0
 
 0 places to change
   Does not fit the others: react.
@@ -462,7 +465,7 @@ test('checks the upgrades that a branch has made', async t => {
   await installFakeClaude(t, { stdout: claudeAnswer([FOUND_PLACE]) })
   const output = captureOutput(t)
   const folder = await createRepository(t, PROJECT)
-  const upgraded = { dependencies: { react: '^19.1.0', 'react-dom': '^19.1.0', vite: '^7.0.0' } }
+  const upgraded = { dependencies: { react: '^19.1.0', 'react-dom': '^19.1.0', vite: '^7.2.0' } }
   await writeFile(join(folder, 'package.json'), JSON.stringify(upgraded))
   mockDownloads(t, {
     ...DOWNLOADS,

@@ -241,7 +241,8 @@ async function checkTogether(results, { requirements, smallUpgrades }, ask) {
   /** @type {TogetherResult} */
   const together = { ...requirements, answer: null, notChecked: null }
   const answers = results.flatMap(({ answer }) => answer ?? [])
-  if (results.length === 1 || answers.length === 0) return together // One check alone has already seen everything
+  const isOnlyOne = results.length === 1 && smallUpgrades.length === 0 // Then its own check has seen everything
+  if (isOnlyOne || answers.length === 0) return together
 
   try {
     printProgress('Claude is looking at all upgrades together…')
