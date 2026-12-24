@@ -1,13 +1,16 @@
 // Step 4: tries the upgrade in a copy of the project. The new versions are installed there, Claude changes the code,
 // and the scripts of the project run before and after.
 
+import { join } from 'node:path'
+import { findPackageManager } from '../project/package-manager.mjs'
 import { count } from '../report/report.mjs'
 import { printProgress, printScript } from '../report/terminal.mjs'
+import { installedVersion } from '../upgrades/dependencies.mjs'
 import { findConflicts, neededNodeVersion } from '../upgrades/requirements.mjs'
 import { compareVersions, formatVersion, parseVersion } from '../upgrades/versions.mjs'
 import { cutMiddle } from './commands.mjs'
 import { writeNewVersions } from './new-versions.mjs'
-import { findPackageManager, installPackages } from './package-manager.mjs'
+import { installPackages } from './install.mjs'
 import * as projectCopy from './project-copy.mjs'
 import { repair } from './repair.mjs'
 import { chooseScripts, runScripts } from './scripts.mjs'
@@ -16,11 +19,11 @@ import { findSilencedChecks } from './silenced-checks.mjs'
 /** @typedef {import('../check/check.mjs').Result} Result */
 /** @typedef {import('../check/check.mjs').TogetherResult} TogetherResult */
 /** @typedef {import('../options.mjs').Options} Options */
+/** @typedef {import('../project/package-manager.mjs').PackageManager} PackageManager */
 /** @typedef {import('../project/project.mjs').ProjectPackage} ProjectPackage */
 /** @typedef {import('../tools/claude.mjs').ClaudeCode} ClaudeCode */
 /** @typedef {import('../tools/claude.mjs').Remark} Remark */
 /** @typedef {import('../upgrades/dependencies.mjs').Dependency} Dependency */
-/** @typedef {import('./package-manager.mjs').PackageManager} PackageManager */
 /** @typedef {import('./repair.mjs').ChangedPlace} ChangedPlace */
 /** @typedef {import('./scripts.mjs').ScriptResult} ScriptResult */
 
@@ -63,13 +66,14 @@ const MAX_OUTPUT_IN_ERROR = 3_000 // characters
  */
 export async function prepareTrial(projectDir, packages, dependencies, { requests, scripts: names, keepsResult }) {
   if (process.platform === 'win32') throw new Error('--try and --fix work on Windows only inside of WSL')
+  refuseCatalogsAbove(packages)
   if (requests.size > 0) await refuseConflicts(dependencies)
   warnAboutNode(dependencies)
 
   printProgress('Copying the project…')
   const copy = await projectCopy.copyProject(projectDir, !keepsResult)
   try {
-    const manager = await findPackageManager(copy.folder, copy.topFolder)
+    const manager = await findPackageManager(copy.folder)
     const scripts = await chooseScripts(packages, names, manager, copy.folder)
     printProgress('Installing its packages in the copy…')
     const { ignoredPeers } = await install(manager, 'the project cannot be installed as it is now')
@@ -88,6 +92,16 @@ export async function prepareTrial(projectDir, packages, dependencies, { request
     await copy.remove()
     throw error
   }
+}
+
+/**
+ * "catalog:" means that the version is in the settings of a monorepo. Only a run in the top folder can change it there.
+ * @param {ProjectPackage[]} packages
+ */
+function refuseCatalogsAbove(packages) {
+  const ranges = packages.flatMap(({ dependencies }) => Object.values(dependencies))
+  if (!ranges.some(range => range.startsWith('catalog:'))) return
+  throw new Error('some versions here are "catalog:", so run --try and --fix in the top folder of the monorepo')
 }
 
 /**
@@ -142,7 +156,14 @@ function explainMissingScripts(before) {
 export async function runTrial(trial, results, together, claude) {
   const { copy, manager, packages, upgraded, ignoresPeers, keepsResult } = trial
   const answers = [...results, together].flatMap(({ answer }) => answer ?? [])
-  const known = { places: answers.flatMap(({ places }) => places), remarks: answers.flatMap(({ remarks }) => remarks) }
+  const missing = together.missingPeers.map(({ by, name, range }) => ({
+    package: by.name,
+    text: `${by.name} needs ${name} ${range}, which is not in package.json.`,
+  }))
+  const known = {
+    places: answers.flatMap(({ places }) => places),
+    remarks: [...missing, ...answers.flatMap(({ remarks }) => remarks)],
+  }
   /** @type {TrialResult} */
   const result = {
     after: [],
@@ -169,9 +190,11 @@ export async function runTrial(trial, results, together, claude) {
   }
   await projectCopy.acceptChanges(copy)
   await projectCopy.commitChanges(copy, `Upgrade ${upgradedCount}`)
+  const oldVersions = await findOldVersions(copy.folder, upgraded)
 
   Object.assign(result, await repair(trial, known, claude))
   if (installed.ignoredPeers && !ignoresPeers) result.remarks.unshift({ package: '', text: ABOUT_PEERS })
+  result.remarks.unshift(...oldVersions)
   await projectCopy.commitChanges(
     copy,
     'Adapt the code to the new versions\n\nMade by what-will-break with Claude Code.',
@@ -180,6 +203,26 @@ export async function runTrial(trial, results, together, claude) {
   result.changedFiles = await projectCopy.listChangedFiles(copy)
   if (keepsResult) result.branch = await projectCopy.createBranch(copy, BRANCH_NAME)
   return result
+}
+
+/**
+ * Something in the project can keep a package at its old version, although package.json has the new one: an override of
+ * an unusual kind, for example. Then the scripts say nothing about the new version, and the user has to know that.
+ * @param {string} folder
+ * @param {Dependency[]} upgraded
+ * @returns {Promise<Remark[]>}
+ */
+async function findOldVersions(folder, upgraded) {
+  const remarks = await Promise.all(
+    upgraded.map(async ({ name, usedIn, target }) => {
+      const versions = await Promise.all(usedIn.map(user => installedVersion(name, join(folder, user))))
+      const old = versions.find(version => version !== null && compareVersions(version, target) < 0)
+      if (!old) return []
+      const consequence = `so nothing has tested ${formatVersion(target)}. Look for overrides.`
+      return { package: name, text: `${name} was still installed as ${formatVersion(old)}, ${consequence}` }
+    }),
+  )
+  return remarks.flat()
 }
 
 /**

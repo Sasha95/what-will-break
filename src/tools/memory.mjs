@@ -1,6 +1,6 @@
-// Remembers Claude's answers for a day. When the check runs again on the same code, only new questions cost something:
-// after reading the report, --fix does not pay for the same check again, and a check that has stopped in the middle goes
-// on from there.
+// Remembers Claude's answers for a day. When the check runs again on the same code, only new questions cost something.
+// So --fix does not pay again for the check that the user has just read, and a check that was interrupted goes on where
+// it stopped.
 //
 // Every answer is a file in the user's cache folder. Its name is the fingerprint of the question.
 

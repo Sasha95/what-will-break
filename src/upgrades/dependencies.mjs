@@ -39,6 +39,7 @@ import { compareVersions, formatVersion, isPreRelease, parseVersion } from './ve
  * @property {{ node?: string }} [engines]
  * @property {Record<string, string>} [dependencies]
  * @property {Record<string, string>} [peerDependencies]
+ * @property {Record<string, { optional?: boolean }>} [peerDependenciesMeta]
  * @property {{ tarball: string }} [dist]  where the package can be downloaded
  */
 
@@ -163,8 +164,11 @@ export function isFromNpm(range) {
 /**
  * The version in node_modules, or null when the package is not installed. Looks in a folder and then in every folder
  * above it, like Node does, because monorepos keep shared packages in their root folder.
+ * @param {string} name
+ * @param {string} startFolder
+ * @returns {Promise<Version | null>}
  */
-async function installedVersion(name, startFolder) {
+export async function installedVersion(name, startFolder) {
   let folder = startFolder
   while (true) {
     try {

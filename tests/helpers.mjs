@@ -141,8 +141,8 @@ export async function installProgram(t, name, code) {
 }
 
 /**
- * Installs a program that plays npm. "npm install" installs nothing, but it writes a lock file. It fails when
- * package.json has the dependency "not-installable". "npm run" runs a script like the real one.
+ * Installs a program that plays npm. "npm install" writes a lock file, and packages that have only a version. It fails
+ * when package.json has the dependency "not-installable". "npm run" runs a script like the real one.
  * @param {TestContext} t
  */
 export async function installFakeNpm(t) {
@@ -150,14 +150,18 @@ export async function installFakeNpm(t) {
 const { spawnSync } = require('node:child_process')
 const { mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const [command, script] = process.argv.slice(2)
-const { scripts, dependencies = {} } = JSON.parse(readFileSync('package.json', 'utf8'))
+const { scripts, dependencies = {}, overrides = {} } = JSON.parse(readFileSync('package.json', 'utf8'))
 if (command === 'run') {
   process.exitCode = spawnSync(scripts[script], { shell: true, stdio: 'inherit' }).status
 } else if (dependencies['not-installable']) {
   console.error('npm error code E404')
   process.exitCode = 1
 } else {
-  mkdirSync('node_modules', { recursive: true })
+  for (const [name, range] of Object.entries(dependencies)) {
+    const version = (overrides[name]?.['.'] ?? range).replace(/^[^0-9]+/, '')
+    mkdirSync('node_modules/' + name, { recursive: true })
+    writeFileSync('node_modules/' + name + '/package.json', JSON.stringify({ version }))
+  }
   writeFileSync('package-lock.json', JSON.stringify({ versions: dependencies }))
 }
 `

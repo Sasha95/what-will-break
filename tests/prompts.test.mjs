@@ -109,6 +109,7 @@ test('the question about all upgrades has what is already known', () => {
   const typescript = createDependency('typescript', '5.4.5', '7.1.2')
   const parser = createDependency('parser', '7.0.0', '8.0.0')
   const requirements = {
+    missingPeers: [{ by: createDependency('vitest', '4.0.0', '5.0.0'), name: 'vite', range: '^8.0.0' }],
     conflicts: [
       { dependency: typescript, needs: [{ by: parser, dependency: typescript, range: '<6.1.0' }], newestFitting: null },
     ],
@@ -118,11 +119,12 @@ test('the question about all upgrades has what is already known', () => {
   const prompt = togetherPrompt([REACT.upgrade], requirements, '- type: "module"', knownPlaces)
   assert.match(prompt, /\n- react 18\.2\.0 → 19\.1\.0\n/)
   assert.match(prompt, /\n- They need Node 22\.12\.0 or newer\.\n/)
+  assert.match(prompt, /\n- vitest 5\.0\.0 needs vite \^8\.0\.0, which is not in package\.json\.\n/)
   assert.match(prompt, /\n- parser 8\.0\.0 needs typescript <6\.1\.0, but would get 7\.1\.2\.\n/)
   assert.match(prompt, /<package_json_changes>\n- type: "module"\n/)
   assert.match(prompt, /<known_places>\nsrc\/main\.js:3 render\n<\/known_places>/)
 
-  const nothingKnown = togetherPrompt([REACT.upgrade], { conflicts: [], node: null }, '', [])
+  const nothingKnown = togetherPrompt([REACT.upgrade], { conflicts: [], missingPeers: [], node: null }, '', [])
   assert.doesNotMatch(nothingKnown, /What npm says|<package_json_changes>/)
   assert.match(nothingKnown, /<known_places>\n\(none\)\n/)
 })

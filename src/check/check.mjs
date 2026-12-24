@@ -9,7 +9,6 @@ import { printProgress, printReport } from '../report/terminal.mjs'
 import { mapWithLimit } from '../tools/concurrency.mjs'
 import { fingerprint } from '../tools/memory.mjs'
 import { createTemporaryFolder } from '../tools/temporary-folder.mjs'
-import { findConflicts, neededNodeVersion } from '../upgrades/requirements.mjs'
 import { writeBriefing } from './briefing.mjs'
 import { READ_ONLY_PROMPT, systemPrompt, togetherPrompt, upgradesPrompt } from './prompts.mjs'
 
@@ -18,7 +17,7 @@ import { READ_ONLY_PROMPT, systemPrompt, togetherPrompt, upgradesPrompt } from '
 /** @typedef {import('../tools/claude.mjs').Answer} Answer */
 /** @typedef {import('../tools/claude.mjs').ClaudeCode} ClaudeCode */
 /** @typedef {import('../tools/claude.mjs').Place} Place */
-/** @typedef {import('../upgrades/dependencies.mjs').Dependency} Dependency */
+/** @typedef {import('../upgrades/requirements.mjs').Requirements} Requirements */
 /** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
 /** @typedef {import('./briefing.mjs').Briefing} Briefing */
 
@@ -35,9 +34,9 @@ import { READ_ONLY_PROMPT, systemPrompt, togetherPrompt, upgradesPrompt } from '
 
 /**
  * What came out for all upgrades together.
- * @typedef {object} TogetherResult
- * @property {import('../upgrades/requirements.mjs').Conflict[]} conflicts
- * @property {import('../upgrades/requirements.mjs').NodeRequirement | null} node
+ * @typedef {Requirements & TogetherAnswer} TogetherResult
+ *
+ * @typedef {object} TogetherAnswer
  * @property {Answer | null} answer  null when Claude did not have to look at it
  * @property {string | null} notChecked  the reason why Claude could not look at it
  */
@@ -70,13 +69,13 @@ export function collectNotes(upgrades, sourceFiles) {
 /**
  * Lets Claude find the code that the upgrades affect. Prints every result as soon as it is there.
  * @param {Result[]} results  from collectNotes
- * @param {Dependency[]} dependencies  all of the project, also the ones without a breaking upgrade
+ * @param {Requirements} requirements
  * @param {string} projectDir
  * @param {SourceFile[]} sourceFiles
  * @param {ClaudeCode} claude
  * @returns {Promise<{ results: Result[], together: TogetherResult }>}
  */
-export async function findAffectedCode(results, dependencies, projectDir, sourceFiles, claude) {
+export async function findAffectedCode(results, requirements, projectDir, sourceFiles, claude) {
   const upgrades = results.map(({ upgrade }) => upgrade)
   const instructions = systemPrompt(describeFiles(sourceFiles, upgrades.flatMap(namesOf)))
   const temporary = await createTemporaryFolder()
@@ -104,7 +103,7 @@ export async function findAffectedCode(results, dependencies, projectDir, source
       return checkedGroup
     })
     const allResults = [...notReady, ...checked.flat()]
-    const together = await checkTogether(allResults, dependencies, ask)
+    const together = await checkTogether(allResults, requirements, ask)
     printReport(describeTogether(together))
     return { results: allResults, together }
   } finally {
@@ -202,18 +201,13 @@ function namesOf(upgrade) {
 /**
  * Checks what only shows when everything is upgraded together. Never throws.
  * @param {Result[]} results
- * @param {Dependency[]} dependencies
+ * @param {Requirements} requirements
  * @param {Ask} ask
  * @returns {Promise<TogetherResult>}
  */
-async function checkTogether(results, dependencies, ask) {
+async function checkTogether(results, requirements, ask) {
   /** @type {TogetherResult} */
-  const together = {
-    conflicts: await findConflicts(dependencies),
-    node: neededNodeVersion(dependencies),
-    answer: null,
-    notChecked: null,
-  }
+  const together = { ...requirements, answer: null, notChecked: null }
   const answers = results.flatMap(({ answer }) => answer ?? [])
   if (results.length === 1 || answers.length === 0) return together // One check alone has already seen everything
 
@@ -222,7 +216,7 @@ async function checkTogether(results, dependencies, ask) {
     const knownPlaces = answers.flatMap(({ places }) => places)
     const manifestChanges = results.flatMap(({ briefing }) => briefing?.manifestChanges || []).join('\n\n')
     const upgrades = results.map(({ upgrade }) => upgrade)
-    const answer = await ask(togetherPrompt(upgrades, together, manifestChanges, knownPlaces))
+    const answer = await ask(togetherPrompt(upgrades, requirements, manifestChanges, knownPlaces))
     together.answer = { ...answer, places: answer.places.filter(place => !knownPlaces.some(isSamePlace(place))) }
   } catch (error) {
     together.notChecked = error.message

@@ -364,6 +364,38 @@ All upgrades together
   assert.equal(exitCode, 0)
 })
 
+test('says which packages a new version needs in addition, when Yarn does not install them', async t => {
+  await installFakeClaude(t, { stdout: claudeAnswer([]) })
+  const needsScheduler = { ...DOWNLOADS[latestOf('react-dom')], peerDependencies: { scheduler: '^0.27.0' } }
+  const downloads = {
+    ...DOWNLOADS,
+    [latestOf('react-dom')]: needsScheduler,
+    'https://registry.npmjs.org/react-dom/18.2.0': { version: '18.2.0' },
+  }
+  const files = { ...PROJECT, 'yarn.lock': '# yarn lockfile v1' }
+  const inYarnProject = await run(t, [], { files, downloads })
+  assert.ok(
+    inYarnProject.stdout.endsWith(`
+All upgrades together
+  Add these packages too, because Yarn does not install them on its own:
+  - scheduler ^0.27.0, for react-dom 19.1.0
+
+0 places to change
+  Has to be added: scheduler.
+`),
+    inYarnProject.stdout,
+  )
+  assert.equal(inYarnProject.exitCode, 1)
+
+  const dryRun = await run(t, ['--dry-run'], { files, downloads })
+  assert.match(dryRun.stdout, /\nAll upgrades together\n {2}Add these packages too/)
+  assert.equal(dryRun.exitCode, 0)
+
+  const inNpmProject = await run(t, [], { downloads })
+  assert.doesNotMatch(inNpmProject.stdout, /scheduler/)
+  assert.equal(inNpmProject.exitCode, 0)
+})
+
 test('says when the version that the user wants does not fit the others', async t => {
   await installFakeClaude(t, { stdout: claudeAnswer([]) })
   const downloads = { ...DOWNLOADS, 'https://registry.npmjs.org/vite/7.0.0': { ...REACT_18_ONLY, version: '7.0.0' } }

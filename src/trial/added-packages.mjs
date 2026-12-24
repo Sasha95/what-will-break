@@ -4,8 +4,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { fetchLatestManifest, fetchWeeklyDownloads } from '../tools/npm.mjs'
 import { isFromNpm } from '../upgrades/dependencies.mjs'
 import { cutMiddle } from './commands.mjs'
+import { installPackages } from './install.mjs'
 import { formatLike } from './new-versions.mjs'
-import { installPackages } from './package-manager.mjs'
 
 const MIN_WEEKLY_DOWNLOADS = 10_000
 const MAX_OUTPUT_IN_NOTE = 1_000 // characters
@@ -25,7 +25,7 @@ export async function readPackageFiles(paths) {
 /**
  * Installs the packages that Claude has added, unless they look wrong. When that fails, package.json gets its old text
  * back, so that the project can always be installed.
- * @param {import('./package-manager.mjs').PackageManager & { folder: string }} manager
+ * @param {import('../project/package-manager.mjs').PackageManager & { folder: string }} manager
  * @param {PackageFiles} before  the package.json files before Claude changed them
  * @returns {Promise<string[]>} what had to be taken back, in whole sentences
  */

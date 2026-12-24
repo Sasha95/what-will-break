@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { chmod } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
-import { findPackageManager, installPackages } from '../src/trial/package-manager.mjs'
-import { createFolder, setVariable } from './helpers.mjs'
+import { findPackageManager } from '../src/project/package-manager.mjs'
+import { installPackages } from '../src/trial/install.mjs'
+import { createFolder, createRepository, setVariable } from './helpers.mjs'
 
 test('finds the package manager by its lock file', async t => {
   const cases = {
@@ -14,31 +15,34 @@ test('finds the package manager by its lock file', async t => {
   }
   for (const [file, [text, command]] of Object.entries(cases)) {
     const folder = await createFolder(t, { 'package.json': '{}', [file]: text })
-    const manager = await findPackageManager(folder, folder)
+    const manager = await findPackageManager(folder)
     assert.equal(manager.install.join(' '), command)
     assert.equal(manager.folder, folder)
   }
   const newYarn = await createFolder(t, { 'yarn.lock': '__metadata:\n  version: 8\n' })
-  assert.equal((await findPackageManager(newYarn, newYarn)).install.join(' '), 'yarn install --no-immutable')
+  assert.equal((await findPackageManager(newYarn)).install.join(' '), 'yarn install --no-immutable')
 })
 
 test('believes package.json more than a lock file', async t => {
   const files = { 'package.json': { packageManager: 'pnpm@9.1.0+sha256.abc' }, 'package-lock.json': '{}' }
   const folder = await createFolder(t, files)
-  assert.equal((await findPackageManager(folder, folder)).install[0], 'pnpm')
+  assert.equal((await findPackageManager(folder)).install[0], 'pnpm')
 
   const oldYarn = await createFolder(t, { 'package.json': { packageManager: 'yarn@1.22.22' } })
-  assert.equal((await findPackageManager(oldYarn, oldYarn)).install.at(-1), '--non-interactive')
+  assert.equal((await findPackageManager(oldYarn)).install.at(-1), '--non-interactive')
 })
 
 test('looks above the project folder, and takes npm when nothing tells', async t => {
-  const top = await createFolder(t, { 'pnpm-lock.yaml': '', 'packages/web/package.json': '{}' })
-  const inMonorepo = await findPackageManager(join(top, 'packages/web'), top)
+  const top = await createRepository(t, { 'pnpm-lock.yaml': '', 'packages/web/package.json': '{}' })
+  const inMonorepo = await findPackageManager(join(top, 'packages/web'))
   assert.deepEqual([inMonorepo.install[0], inMonorepo.folder], ['pnpm', top])
 
-  const alone = await createFolder(t, { 'web/package.json': '{}' })
-  const unknown = await findPackageManager(join(alone, 'web'), alone)
-  assert.deepEqual([unknown.install[0], unknown.folder], ['npm', join(alone, 'web')])
+  const alone = await createRepository(t, { 'web/package.json': '{}' })
+  const withoutGit = await createFolder(t, { 'pnpm-lock.yaml': 'of another project', 'web/package.json': '{}' })
+  for (const folder of [join(alone, 'web'), join(withoutGit, 'web')]) {
+    const unknown = await findPackageManager(folder)
+    assert.deepEqual([unknown.install[0], unknown.folder], ['npm', folder])
+  }
 })
 
 test('installs without a look at peer dependencies when npm refuses them', async t => {
@@ -49,6 +53,6 @@ test('installs without a look at peer dependencies when npm refuses them', async
   await chmod(join(programs, 'npm'), 0o755)
   setVariable(t, 'PATH', programs + delimiter + process.env.PATH)
 
-  const result = await installPackages(await findPackageManager(project, project))
+  const result = await installPackages(await findPackageManager(project))
   assert.deepEqual([result.hasPassed, result.ignoredPeers, result.output], [true, true, 'installed'])
 })

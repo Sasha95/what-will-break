@@ -1,4 +1,4 @@
-// Step 2: what changed between the current and the latest version?
+// Step 2: what changed between the current version and the new one?
 
 import { listRepositoryFiles } from '../tools/github.mjs'
 import { fetchPublishedVersions } from '../tools/npm.mjs'

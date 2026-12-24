@@ -5,8 +5,7 @@ import { formatVersion } from '../upgrades/versions.mjs'
 /** @typedef {import('../changes/package-files.mjs').UnpackedPackages} UnpackedPackages */
 /** @typedef {import('../changes/release-notes.mjs').CollectedNotes} CollectedNotes */
 /** @typedef {import('../tools/claude.mjs').Place} Place */
-/** @typedef {import('../upgrades/requirements.mjs').Conflict} Conflict */
-/** @typedef {import('../upgrades/requirements.mjs').NodeRequirement} NodeRequirement */
+/** @typedef {import('../upgrades/requirements.mjs').Requirements} Requirements */
 /** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
 
 const MAX_IMPORT_LINES = 100
@@ -154,19 +153,22 @@ ${listPackages([upgrade])}`,
 /**
  * Asks what breaks because everything is upgraded together. The checks of the single upgrades cannot see that.
  * @param {Upgrade[]} upgrades
- * @param {{ conflicts: Conflict[], node: NodeRequirement | null }} requirements
+ * @param {Requirements} requirements
  * @param {string} manifestChanges
  * @param {Place[]} knownPlaces  what the other checks found
  */
-export function togetherPrompt(upgrades, { conflicts, node }, manifestChanges, knownPlaces) {
+export function togetherPrompt(upgrades, { node, missingPeers, conflicts }, manifestChanges, knownPlaces) {
   const nodeVersion = node && `- They need Node ${formatVersion(node.version)} or newer.`
+  const missingLines = missingPeers.map(
+    ({ by, name, range }) => `- ${by.name} ${formatVersion(by.target)} needs ${name} ${range}, which is not in package.json.`,
+  )
   const conflictLines = conflicts.flatMap(({ dependency, needs }) =>
     needs.map(
       ({ by, range }) =>
         `- ${by.name} ${formatVersion(by.target)} needs ${dependency.name} ${range}, but would get ${formatVersion(dependency.target)}.`,
     ),
   )
-  const facts = [nodeVersion, ...conflictLines].filter(Boolean)
+  const facts = [nodeVersion, ...missingLines, ...conflictLines].filter(Boolean)
 
   return joinParts([
     `These npm packages of this project are all upgraded at the same time:

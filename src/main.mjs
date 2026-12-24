@@ -13,6 +13,7 @@ import { resolve } from 'node:path'
 import { collectNotes, findAffectedCode } from './check/check.mjs'
 import { readOptions, USAGE } from './options.mjs'
 import { currentFiles, filesAtCommit } from './project/project-files.mjs'
+import { findPackageManager } from './project/package-manager.mjs'
 import { readPackages } from './project/project.mjs'
 import { readSourceFiles } from './project/source-files.mjs'
 import { addressOnGithub, toMarkdown } from './report/markdown.mjs'
@@ -23,7 +24,8 @@ import { mapWithLimit } from './tools/concurrency.mjs'
 import { forgetOldAnswers } from './tools/memory.mjs'
 import { prepareTrial, runTrial } from './trial/trial.mjs'
 import { listChangedDependencies, listDependencies, lookUp } from './upgrades/dependencies.mjs'
-import { findFittingVersions } from './upgrades/requirements.mjs'
+import { findFittingVersions } from './upgrades/fitting-versions.mjs'
+import { findRequirements } from './upgrades/requirements.mjs'
 import { findBreakingUpgrades } from './upgrades/upgrades.mjs'
 
 /** @typedef {import('./check/check.mjs').Result} Result */
@@ -34,7 +36,7 @@ import { findBreakingUpgrades } from './upgrades/upgrades.mjs'
 /** @typedef {import('./trial/trial.mjs').TrialResult} TrialResult */
 /** @typedef {import('./upgrades/dependencies.mjs').Dependency} Dependency */
 /** @typedef {import('./upgrades/dependencies.mjs').Lookup} Lookup */
-/** @typedef {import('./upgrades/requirements.mjs').HeldBack} HeldBack */
+/** @typedef {import('./upgrades/fitting-versions.mjs').HeldBack} HeldBack */
 
 const EXIT_NOTHING_TO_CHANGE = 0
 const EXIT_SOMETHING_TO_CHANGE = 1
@@ -85,14 +87,16 @@ async function checkProject(projectDir, options) {
   try {
     const sourceFiles = await readSourceFiles(files)
     const noted = await collectNotes(upgrades, sourceFiles)
+    const requirements = await findRequirements(dependencies, packages, await findPackageManager(projectDir))
     if (options.isDryRun) {
       noted.forEach(result => printReport(report.describeResult(result)))
+      printReport(report.describeTogether({ ...requirements, answer: null, notChecked: null }))
       return exitCodeFor(lookups, noted, null, null)
     }
 
     await forgetOldAnswers()
     const claude = new ClaudeCode(options.asksAgain)
-    const { results, together } = await findAffectedCode(noted, dependencies, projectDir, sourceFiles, claude)
+    const { results, together } = await findAffectedCode(noted, requirements, projectDir, sourceFiles, claude)
     const trialResult = trial && (await runTrial(trial, results, together, claude))
     const aboutTrial = trialResult ? report.describeTrial(trialResult) : []
     const summary = report.describeSummary(results, together, heldBack, trialResult)
@@ -160,6 +164,7 @@ function exitCodeFor(lookups, results, together, trial) {
   const hasNewProblems = Boolean(trial?.after.some(({ hasNewProblem }) => hasNewProblem))
   if (trial?.branch && trial.after.length > 0 && !hasNewProblems) return EXIT_NOTHING_TO_CHANGE // It is changed there
   const places = [...results, together].flatMap(result => result?.answer?.places ?? []).concat(trial?.places ?? [])
-  const hasSomethingToChange = places.length > 0 || Boolean(together?.conflicts.length) || hasNewProblems
+  const doesNotFit = Boolean(together?.conflicts.length || together?.missingPeers.length)
+  const hasSomethingToChange = places.length > 0 || doesNotFit || hasNewProblems
   return hasSomethingToChange ? EXIT_SOMETHING_TO_CHANGE : EXIT_NOTHING_TO_CHANGE
 }

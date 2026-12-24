@@ -40,10 +40,11 @@ const PROJECT = {
  * @param {Record<string, string | object>} [setup.files]  files that are different in the project
  * @param {import('../src/upgrades/dependencies.mjs').Manifest} [setup.manifest]  the package.json of the new react
  * @param {Partial<import('../src/tools/claude.mjs').Place>[]} [setup.knownPlaces]
+ * @param {import('../src/upgrades/requirements.mjs').MissingPeer[]} [setup.missingPeers]
  * @param {((folder: string) => Promise<object | void>)[]} setup.claude  what Claude does when it is asked for the first
  *   time, for the second time and so on
  */
-async function tryUpgrade(t, { args = ['--try'], files = {}, manifest, knownPlaces = [], claude }) {
+async function tryUpgrade(t, { args = ['--try'], files = {}, manifest, knownPlaces = [], missingPeers = [], claude }) {
   await installFakeNpm(t)
   mockDownloads(t, {
     [`${SEARCH}popular`]: { objects: [{ package: { name: 'popular' }, downloads: { weekly: 50_000 } }] },
@@ -67,7 +68,7 @@ async function tryUpgrade(t, { args = ['--try'], files = {}, manifest, knownPlac
     },
   }
   const known = { places: knownPlaces.map(place => ({ ...PLACE, ...place })), remarks: [], leftOut: [] }
-  const together = { conflicts: [], node: null, answer: known, notChecked: null }
+  const together = { conflicts: [], missingPeers, node: null, answer: known, notChecked: null }
   const result = await runTrial(trial, [], together, /** @type {any} */ (fakeClaude))
   return { project, copy: trial.copy, prompts, progress, result }
 }
@@ -96,6 +97,7 @@ test('changes the known places, then what the tests show, and puts it into a bra
   const { project, prompts, result } = await tryUpgrade(t, {
     args: ['--fix'],
     knownPlaces: [{}],
+    missingPeers: [{ by: createDependency('react', '18.2.0', '19.1.0'), name: 'scheduler', range: '^1.0.0' }],
     claude: [
       folder => edit(folder, 'index.js', 'render(app)', 'const root = createRoot(app)\nroot.start()'),
       async folder => {
@@ -118,6 +120,7 @@ test('changes the known places, then what the tests show, and puts it into a bra
     prompts[0],
     /<known_places>\nindex\.js:2 render\nPackage: react\nWhat is different: It is gone\.\nFix: createRoot\n/,
   )
+  assert.match(prompts[0], /<known_remarks>\n- react needs scheduler \^1\.0\.0, which is not in package\.json\.\n/)
   assert.match(prompts[1], /these scripts of the project fail with Node [\d.]+: test\./)
   assert.match(prompts[1], /<output>\n\$ npm run test\nfindDOMNode is not a function\n<\/output>/)
   assert.match(prompts[1], /<known_places>\nindex\.js:2 render\n<\/known_places>/)
@@ -243,6 +246,24 @@ test('warns when Node is too old, or when the lock file changes even without the
   const files = { 'package-lock.json': upToDate }
   const lucky = await tryUpgrade(t, { files, manifest: { engines: { node: '>=18' } }, claude: [] })
   assert.doesNotMatch(lucky.progress, /Careful/)
+})
+
+test('says it when a package has kept its old version', async t => {
+  const packageJson = { ...PROJECT['package.json'], overrides: { react: { '.': '18.2.0' } } }
+  const { result } = await tryUpgrade(t, { files: { 'package.json': packageJson }, claude: [] })
+  assert.deepEqual(result.remarks, [
+    {
+      package: 'react',
+      text: 'react was still installed as 18.2.0, so nothing has tested 19.1.0. Look for overrides.',
+    },
+  ])
+})
+
+test('wants to run in the folder that has the versions', async t => {
+  const packageJson = { ...PROJECT['package.json'], dependencies: { react: 'catalog:' } }
+  await assert.rejects(tryUpgrade(t, { files: { 'package.json': packageJson }, claude: [] }), {
+    message: 'some versions here are "catalog:", so run --try and --fix in the top folder of the monorepo',
+  })
 })
 
 test('refuses wanted versions that do not fit the others', async t => {

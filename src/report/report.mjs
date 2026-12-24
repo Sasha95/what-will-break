@@ -10,7 +10,7 @@ import { compareVersions, formatVersion } from '../upgrades/versions.mjs'
 /** @typedef {import('../trial/repair.mjs').ChangedPlace} ChangedPlace */
 /** @typedef {import('../trial/trial.mjs').TrialResult} TrialResult */
 /** @typedef {import('../upgrades/dependencies.mjs').Dependency} Dependency */
-/** @typedef {import('../upgrades/requirements.mjs').HeldBack} HeldBack */
+/** @typedef {import('../upgrades/fitting-versions.mjs').HeldBack} HeldBack */
 /** @typedef {import('../upgrades/upgrades.mjs').Upgrade} Upgrade */
 
 /**
@@ -139,12 +139,16 @@ function describeRemarks(remarks) {
  * @param {TogetherResult} together
  * @returns {Block[]}
  */
-export function describeTogether({ conflicts, node, answer, notChecked }) {
+export function describeTogether({ node, missingPeers, conflicts, answer, notChecked }) {
   /** @type {Block[]} */
   const blocks = []
   if (node) {
     const neededBy = joinWords(node.neededBy.map(nameWithTarget))
     blocks.push(text(`The new versions need Node ${formatVersion(node.version)} or newer (${neededBy}).`))
+  }
+  if (missingPeers.length > 0) {
+    const items = missingPeers.map(({ by, name, range }) => `${name} ${range}, for ${nameWithTarget(by)}`)
+    blocks.push(list('Add these packages too, because Yarn does not install them on its own:', items))
   }
   for (const { dependency, needs, newestFitting } of conflicts) {
     const advice = newestFitting ? ` (the newest version that fits is ${formatVersion(newestFitting)})` : ''
@@ -211,6 +215,7 @@ export function describeSummary(results, together, heldBack, trial) {
   const namesIn = items => items.map(({ dependency }) => dependency.name).join(', ')
   const lines = [
     heldBack.length > 0 && `Cannot be upgraded to the latest version yet: ${namesIn(heldBack)}.`,
+    together.missingPeers.length > 0 && `Has to be added: ${together.missingPeers.map(({ name }) => name).join(', ')}.`,
     together.conflicts.length > 0 && `Does not fit the others: ${namesIn(together.conflicts)}.`,
     notChecked.length > 0 && `Not checked: ${notChecked.join('; ')}.`,
     failing.length > 0 && `Fails with the new versions: ${failing.map(({ script }) => script.name).join(', ')}.`,

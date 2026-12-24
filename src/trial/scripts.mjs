@@ -4,8 +4,8 @@ import { access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { runCommand } from './commands.mjs'
 
+/** @typedef {import('../project/package-manager.mjs').PackageManager} PackageManager */
 /** @typedef {import('../project/project.mjs').ProjectPackage} ProjectPackage */
-/** @typedef {import('./package-manager.mjs').PackageManager} PackageManager */
 
 /**
  * @typedef {object} Script
