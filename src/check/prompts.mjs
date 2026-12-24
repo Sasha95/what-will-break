@@ -184,7 +184,7 @@ ${listPackages(upgrades)}`,
 
     `1. Find every place that sets a Node version which is too old: package.json, .nvmrc, Dockerfiles, CI workflows, deployment config. Names like node, latest, current or lts/* stand for the newest release, so they are fine.
 2. Go through the scripts in package.json, the CI workflows, the Dockerfiles and the config of every tool. Follow what each command does after the upgrades: which config file it finds, which plugins, presets, loaders and other packages it loads, and whether the new versions still work with each other in that way. Test runners are a frequent case: packages that became ES modules or that import modules dynamically may need another config or flag. Two packages can also be incompatible although npm does not say so, because authors allow versions of others that do not exist yet, like ">=5". Then say in remarks which version has to stay for now.
-3. Check what the packages talk to: database servers, Docker images and other services whose version in this project is too old for a new client.`,
+3. Check what the packages talk to: database servers, Docker images and other services whose version in this project is too old for a new client. The new packages are not installed yet, so you cannot look up what they support. When you are not sure that a new client still supports the version in this project, say so in remarks, with the file and the version.`,
 
     `What is in known_places and known_remarks was already reported: don't repeat it, not even in other words.`,
 
