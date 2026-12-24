@@ -1,8 +1,9 @@
 // Tries the upgrade in a copy of the project: installs the new versions there, lets Claude change the code, and runs
 // the scripts of the project before and after.
 
-import * as report from '../report.mjs'
+import { count } from '../report.mjs'
 import { findConflicts, neededNodeVersion } from '../requirements.mjs'
+import { printProgress, printScript } from '../terminal.mjs'
 import { compareVersions, formatVersion, parseVersion } from '../versions.mjs'
 import { cutMiddle } from './commands.mjs'
 import { writeNewVersions } from './new-versions.mjs'
@@ -65,17 +66,17 @@ export async function prepareTrial(projectDir, packages, dependencies, { request
   if (requests.size > 0) await refuseConflicts(dependencies)
   warnAboutNode(dependencies)
 
-  report.printProgress('Copying the project…')
+  printProgress('Copying the project…')
   const copy = await projectCopy.copyProject(projectDir, !keepsResult)
   try {
     const manager = await findPackageManager(copy.folder, copy.topFolder)
     const scripts = await chooseScripts(packages, names, manager, copy.folder)
-    report.printProgress('Installing its packages in the copy…')
+    printProgress('Installing its packages in the copy…')
     const { ignoredPeers } = await install(manager, 'the project cannot be installed as it is now')
     await warnAboutLockFile(copy)
 
-    report.printProgress('Running its scripts before the upgrade…')
-    const before = await runScripts(scripts, copy.folder, report.printScript)
+    printProgress('Running its scripts before the upgrade…')
+    const before = await runScripts(scripts, copy.folder, printScript)
     if (!before.some(({ hasPassed }) => hasPassed) && !keepsResult) throw new Error(explainMissingScripts(before))
     await projectCopy.ignoreNewFiles(copy)
     await projectCopy.undoAllChanges(copy)
@@ -104,7 +105,7 @@ async function refuseConflicts(dependencies) {
 function warnAboutNode(dependencies) {
   const needed = neededNodeVersion(dependencies)
   if (!needed || compareVersions(parseVersion(process.version), needed.version) >= 0) return
-  report.printProgress(
+  printProgress(
     `Careful: the new versions need Node ${formatVersion(needed.version)}, and this is ${process.versions.node}. Scripts can fail just because of that.`,
   )
 }
@@ -116,7 +117,7 @@ function warnAboutNode(dependencies) {
 async function warnAboutLockFile(copy) {
   const changed = await projectCopy.listChangedFiles({ ...copy, folder: copy.topFolder })
   if (changed.length === 0) return
-  report.printProgress(
+  printProgress(
     `Careful: installing changes ${changed.join(', ')} even without the upgrade. Another version of the package manager may have written it.`,
   )
 }
@@ -153,8 +154,8 @@ export async function runTrial(trial, results, together, claude) {
     problem: null,
   }
 
-  const upgradedCount = report.count(upgraded.length, 'package')
-  report.printProgress(`Upgrading ${upgradedCount} in the copy…`)
+  const upgradedCount = count(upgraded.length, 'package')
+  printProgress(`Upgrading ${upgradedCount} in the copy…`)
   await writeNewVersions(
     copy.folder,
     packages.map(({ folder }) => folder),

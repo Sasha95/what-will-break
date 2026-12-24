@@ -41,6 +41,7 @@ test('explains wrong usage', () => {
     '--since origin/main react': /^--since checks all upgrades/,
     '--since origin/main --try': /^--since is about upgrades that are made already/,
     '--dry-run --fix': /^--dry-run does not go together/,
+    '--dry-run --markdown report.md': /^--dry-run makes no report/,
     '--scripts test': /^--scripts needs --try or --fix/,
   }
   for (const [args, message] of Object.entries(examples)) {

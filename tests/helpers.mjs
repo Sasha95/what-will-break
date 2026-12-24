@@ -67,6 +67,23 @@ export function mockDownloads(t, answers) {
 }
 
 /**
+ * Like mockDownloads, for a test that starts a program of its own. All other addresses are really asked, so that the
+ * test can have its own server.
+ * @param {Record<string, object>} answers  address → an object to send as JSON
+ * @returns {string[]} the options for Node
+ */
+export function withDownloads(answers) {
+  const code = `
+    const answers = ${JSON.stringify(answers)}
+    const { fetch } = globalThis
+    globalThis.fetch = async (address, request) => {
+      if (address in answers) return new Response(JSON.stringify(answers[address]))
+      return address.startsWith('http://127.0.0.1') ? fetch(address, request) : new Response('', { status: 404 })
+    }`
+  return ['--import', `data:text/javascript,${encodeURIComponent(code)}`]
+}
+
+/**
  * npm's answer with the versions of a package.
  * @param {string[]} versions
  */

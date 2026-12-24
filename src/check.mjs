@@ -6,10 +6,11 @@ import { writeBriefing } from './briefing.mjs'
 import { mapWithLimit } from './concurrency.mjs'
 import { systemPrompt, togetherPrompt, upgradesPrompt } from './prompts.mjs'
 import { collectReleaseNotes } from './release-notes.mjs'
-import * as report from './report.mjs'
+import { describeResult, describeTogether } from './report.mjs'
 import { findConflicts, neededNodeVersion } from './requirements.mjs'
 import { describeFiles, findImportLines } from './source-files.mjs'
 import { createTemporaryFolder } from './temporary-folder.mjs'
+import { printProgress, printReport } from './terminal.mjs'
 
 /** @typedef {import('./dependencies.mjs').Dependency} Dependency */
 /** @typedef {import('./upgrades.mjs').Upgrade} Upgrade */
@@ -52,7 +53,7 @@ const RUNS_AT_ONCE = 4
  * @returns {Promise<Result[]>}
  */
 export function collectNotes(upgrades, sourceFiles) {
-  report.printProgress('Collecting release notes and migration guides…')
+  printProgress('Collecting release notes and migration guides…')
   return mapWithLimit(upgrades, COLLECT_AT_ONCE, async upgrade => {
     const importLines = findImportLines(sourceFiles, namesOf(upgrade))
     /** @type {Result} */
@@ -83,19 +84,19 @@ export async function findAffectedCode(results, dependencies, projectDir, source
     /** @type {Ask} */
     const ask = (prompt, otherFolders) => claude.findAffectedCode(prompt, projectDir, systemPromptFile, otherFolders)
 
-    report.printProgress('Claude is reading the release notes…')
+    printProgress('Claude is reading the release notes…')
     const briefed = await mapWithLimit(results, SUMMARIES_AT_ONCE, result => addBriefing(result, claude))
     const [ready, notReady] = [briefed.filter(isReady), briefed.filter(result => !isReady(result))]
-    notReady.forEach(report.printResult)
+    notReady.forEach(result => printReport(describeResult(result)))
 
     const checked = await mapWithLimit(splitIntoGroups(ready), RUNS_AT_ONCE, async group => {
       const checkedGroup = await checkGroup(group, upgrades, ask)
-      checkedGroup.forEach(report.printResult)
+      checkedGroup.forEach(result => printReport(describeResult(result)))
       return checkedGroup
     })
     const allResults = [...notReady, ...checked.flat()]
     const together = await checkTogether(allResults, dependencies, ask)
-    report.printTogether(together)
+    printReport(describeTogether(together))
     return { results: allResults, together }
   } finally {
     await temporary.remove()
@@ -147,7 +148,7 @@ async function checkGroup(group, allUpgrades, ask) {
   const briefings = group.flatMap(({ briefing }) => briefing ?? [])
   const unpacked = briefings.flatMap(briefing => briefing.unpacked ?? [])
   try {
-    report.printProgress(`Claude is checking the code for ${upgrades.flatMap(namesOf).join(', ')}…`)
+    printProgress(`Claude is checking the code for ${upgrades.flatMap(namesOf).join(', ')}…`)
     const otherUpgrades = allUpgrades.filter(upgrade => !upgrades.includes(upgrade))
     const answer = await ask(
       upgradesPrompt(briefings, otherUpgrades),
@@ -199,7 +200,7 @@ async function checkTogether(results, dependencies, ask) {
   if (results.length === 1 || answers.length === 0) return together // One check alone has already seen everything
 
   try {
-    report.printProgress('Claude is looking at all upgrades together…')
+    printProgress('Claude is looking at all upgrades together…')
     const knownPlaces = answers.flatMap(({ places }) => places)
     const manifestChanges = results.flatMap(({ briefing }) => briefing?.manifestChanges || []).join('\n\n')
     const upgrades = results.map(({ upgrade }) => upgrade)

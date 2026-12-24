@@ -1,7 +1,8 @@
 // Lets Claude change the code in the copy until its scripts show no new problems any more.
 
 import { join } from 'node:path'
-import * as report from '../report.mjs'
+import { count } from '../report.mjs'
+import { printProgress, printScript } from '../terminal.mjs'
 import { installAddedPackages, readPackageFiles } from './added-packages.mjs'
 import { acceptChanges, acceptedState, findOriginalLine, ignoreNewFiles } from './project-copy.mjs'
 import { applyPrompt, CHANGE_RULES, repairPrompt } from './prompts.mjs'
@@ -45,14 +46,14 @@ export async function repair(trial, known, claude) {
 
   try {
     if (known.places.length > 0) {
-      report.printProgress(`Claude is changing the code (${report.count(known.places.length, 'place')})…`)
+      printProgress(`Claude is changing the code (${count(known.places.length, 'place')})…`)
       await change(applyPrompt(upgraded, known.places, known.remarks))
     }
     after = await runScriptsOf(trial)
     for (let repairs = 0; repairs < MAX_REPAIRS; repairs++) {
       const failures = after.filter(({ hasNewProblem }) => hasNewProblem)
       if (failures.length === 0) break
-      report.printProgress(`Claude is looking at what fails: ${failures.map(({ script }) => script.name).join(', ')}…`)
+      printProgress(`Claude is looking at what fails: ${failures.map(({ script }) => script.name).join(', ')}…`)
       const hasChanged = await change(repairPrompt(upgraded, failures, before, [...known.places, ...places], remarks))
       if (!hasChanged) break
       after = await runScriptsOf(trial)
@@ -66,8 +67,8 @@ export async function repair(trial, known, claude) {
 
 /** @param {Trial} trial */
 async function runScriptsOf({ copy, before }) {
-  report.printProgress('Running the scripts of the project…')
-  const results = await runScriptsAgain(before, copy.folder, report.printScript)
+  printProgress('Running the scripts of the project…')
+  const results = await runScriptsAgain(before, copy.folder, printScript)
   await ignoreNewFiles(copy)
   await acceptChanges(copy) // Scripts can also change files that were there before, like a formatter does
   return results

@@ -60,6 +60,15 @@ test('leaves out the parts that there is nothing to say about', () => {
   assert.doesNotMatch(prompt, /\n\n\n|undefined|false/)
 })
 
+test('names the packages of a monorepo that have the dependency', () => {
+  const packages = [
+    { ...createDependency('react', '18.2.0', '19.1.0'), usedIn: ['', 'apps/web'] },
+    { ...createDependency('react-dom', '18.2.0', '19.1.0'), usedIn: ['apps/web', 'apps/docs'] },
+  ]
+  const prompt = upgradesPrompt([{ ...REACT, upgrade: { ...REACT.upgrade, packages } }], [])
+  assert.match(prompt, /">\n<used_in>\n\(the top folder\)\napps\/web\napps\/docs\n<\/used_in>\n\n<breaking_changes>/)
+})
+
 test('names the other upgrades, so Claude judges the project as it will be', () => {
   const prompt = upgradesPrompt([REACT], [ESLINT.upgrade])
   assert.match(prompt, /upgraded at the same time.*\n- eslint 8\.0\.0 → 10\.0\.0\n/)

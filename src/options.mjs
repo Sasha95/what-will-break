@@ -90,11 +90,12 @@ function splitVersion(argument) {
  * @param {Options} options
  * @returns {string | null}
  */
-function findContradiction({ requests, since, isDryRun, triesUpgrade, scripts }) {
+function findContradiction({ requests, since, isDryRun, triesUpgrade, scripts, markdownFile }) {
   if (since !== null && requests.size > 0) return '--since checks all upgrades since a commit, so name no packages'
   if (since !== null && triesUpgrade)
     return '--since is about upgrades that are made already, so there is nothing to try'
   if (isDryRun && triesUpgrade) return '--dry-run does not go together with --try and --fix'
+  if (isDryRun && markdownFile !== null) return '--dry-run makes no report, so there is nothing for --markdown to write'
   if (scripts.length > 0 && !triesUpgrade) return '--scripts needs --try or --fix'
   return null
 }

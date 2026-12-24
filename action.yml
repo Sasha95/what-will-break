@@ -1,0 +1,39 @@
+name: what-will-break
+description: Writes a comment on pull requests that upgrade npm packages, with the code that the upgrades break.
+branding:
+  icon: alert-triangle
+  color: orange
+
+inputs:
+  claude_code_oauth_token:
+    description: A token for your Claude subscription, made with "claude setup-token". You need this one or an API key.
+  anthropic_api_key:
+    description: An API key from the Claude Console. You need this one or a token for your subscription.
+  working_directory:
+    description: The folder of the project, when it is not the top folder of the repository.
+    default: .
+  fail_when_something_breaks:
+    description: Whether the check fails when something has to change, for example to stop an automatic merge.
+    default: 'false'
+  github_token:
+    description: It writes the comment, and reads release notes.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Claude Code
+      shell: bash
+      # Not in the folder of the repository, because npm could find settings there that came with the pull request
+      working-directory: ${{ runner.temp }}
+      run: npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2
+
+    - name: Check the upgrades
+      shell: bash
+      working-directory: ${{ inputs.working_directory }}
+      run: node "$GITHUB_ACTION_PATH/action/main.mjs"
+      env:
+        CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude_code_oauth_token }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic_api_key }}
+        FAIL_WHEN_SOMETHING_BREAKS: ${{ inputs.fail_when_something_breaks }}
+        GITHUB_TOKEN: ${{ inputs.github_token }}

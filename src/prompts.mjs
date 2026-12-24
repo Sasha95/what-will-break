@@ -60,7 +60,7 @@ ${listPackages(upgrades.map(({ upgrade }) => upgrade))}`,
       `These packages are upgraded at the same time, and somebody else checks them:
 ${listPackages(otherUpgrades)}`,
 
-    `Judge the project as it will be after all upgrades: leave out what only breaks while one of the packages keeps its old version. Leave out the required versions of Node and of peer dependencies too, because they are compared separately.`,
+    `Judge the project as it will be after all upgrades: leave out what only breaks while one of the packages keeps its old version. package.json may name the new versions already, and a part of the code may be adapted to them already: report only what still has to change. Leave out the required versions of Node and of peer dependencies too, because they are compared separately.`,
 
     `Below is what is known about each upgrade: what its authors wrote, changes in package.json, and the lines of the project that import the packages.`,
 
@@ -94,11 +94,22 @@ Check everything that this project uses of these packages. Is there still a file
 function describeUpgrade({ upgrade, changes, manifestChanges, importLines }) {
   return `<upgrade of="${listPackages([upgrade]).replaceAll('\n', ', ').replaceAll('- ', '')}">
 ${joinParts([
+  asData('used_in', listFolders(upgrade)),
   asData('breaking_changes', changes),
   asData('package_json_changes', manifestChanges),
   asData('imports', limitImportLines(importLines)),
 ])}
 </upgrade>`
+}
+
+/**
+ * The packages of a monorepo that have the dependency. '' when the project is a single package.
+ * @param {Upgrade} upgrade
+ */
+function listFolders(upgrade) {
+  const folders = new Set(upgrade.packages.flatMap(({ usedIn }) => usedIn))
+  const isSinglePackage = folders.size === 1 && folders.has('')
+  return isSinglePackage ? '' : [...folders].map(folder => folder || '(the top folder)').join('\n')
 }
 
 /** @param {string[]} importLines */
